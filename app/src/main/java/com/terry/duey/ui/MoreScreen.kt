@@ -1,5 +1,6 @@
 package com.terry.duey.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -101,6 +103,7 @@ import java.util.Calendar
 @Composable
 fun MoreScreen(viewModel: TodoViewModel) {
     var activeSubScreen by remember { mutableStateOf<SubScreen?>(null) }
+    val context = LocalContext.current
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         when (activeSubScreen) {
@@ -129,6 +132,15 @@ fun MoreScreen(viewModel: TodoViewModel) {
                 onCategoryManagementClick = { activeSubScreen = SubScreen.CategoryManagement },
                 onRecurringManagementClick = { activeSubScreen = SubScreen.RecurringManagement },
                 onBackupRestoreClick = { activeSubScreen = SubScreen.BackupRestore },
+                onFullSyncClick = {
+                    viewModel.fullSync { success ->
+                        Toast.makeText(
+                            context,
+                            if (success) "전체 동기화가 완료되었습니다." else "전체 동기화에 실패했습니다.",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                },
             )
         }
     }
@@ -142,6 +154,7 @@ private fun MoreMenuContent(
     onCategoryManagementClick: () -> Unit,
     onRecurringManagementClick: () -> Unit,
     onBackupRestoreClick: () -> Unit,
+    onFullSyncClick: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -209,6 +222,15 @@ private fun MoreMenuContent(
                 title = "백업 및 복구",
                 icon = Icons.Default.Backup,
                 onClick = onBackupRestoreClick,
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                thickness = 0.5.dp,
+            )
+            MenuItem(
+                title = "전체 동기화",
+                icon = Icons.Default.Sync,
+                onClick = onFullSyncClick,
             )
         }
     }
@@ -1350,6 +1372,7 @@ private fun MoreScreenPreview() {
                 onCategoryManagementClick = {},
                 onRecurringManagementClick = {},
                 onBackupRestoreClick = {},
+                onFullSyncClick = {},
             )
         }
     }

@@ -5,11 +5,13 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.terry.duey.model.Category
 import com.terry.duey.model.RecurringTemplate
 import com.terry.duey.model.TodoItem
 
-@Database(entities = [TodoItem::class, Category::class, RecurringTemplate::class], version = 1, exportSchema = false)
+@Database(entities = [TodoItem::class, Category::class, RecurringTemplate::class], version = 2, exportSchema = false)
 @TypeConverters(DateConverters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun todoDao(): TodoDao
@@ -28,9 +30,26 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabase::class.java,
                         "duey_v1_database",
                     )
+                    .addMigrations(MIGRATION_1_2)
                     .build()
             instance = database
             database
+        }
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                addSyncColumns(db, "todos")
+                addSyncColumns(db, "categories")
+                addSyncColumns(db, "recurring_templates")
+            }
+        }
+
+        private fun addSyncColumns(db: SupportSQLiteDatabase, tableName: String) {
+            db.execSQL("ALTER TABLE $tableName ADD COLUMN remoteId TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE $tableName ADD COLUMN createdAt TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE $tableName ADD COLUMN updatedAt TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE $tableName ADD COLUMN deletedAt TEXT")
+            db.execSQL("ALTER TABLE $tableName ADD COLUMN syncDirty INTEGER NOT NULL DEFAULT 0")
         }
     }
 }

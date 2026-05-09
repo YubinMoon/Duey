@@ -26,7 +26,7 @@ class DebugAuthApiTest {
 
     @Test
     void debugProfileAllowsSyncWithoutBearerToken() throws Exception {
-        mockMvc.perform(get("/api/sync/v1/bootstrap"))
+        mockMvc.perform(get("/api/sync/v1/changes"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.categories.length()").value(0));
     }

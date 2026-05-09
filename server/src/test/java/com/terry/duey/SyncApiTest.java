@@ -35,105 +35,217 @@ class SyncApiTest {
 
     @Test
     void syncApi_rejectsUnauthenticatedRequests() throws Exception {
-        mockMvc.perform(get("/api/sync/v1/bootstrap")).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/sync/v1/changes")).andExpect(status().isForbidden());
     }
 
     @Test
-    void pushPersistsAndBootstrapReturnsUserRecords() throws Exception {
+    void changesWithoutCursorReturnsFullSnapshot() throws Exception {
+        String token = accessToken("valid-google-token");
+        postCategory(token, "category-1", "school", "2026-05-05T00:00:00Z");
+
+        mockMvc.perform(get("/api/sync/v1/changes").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.serverCursor").isString())
+                .andExpect(jsonPath("$.categories[0].id").value("category-1"))
+                .andExpect(jsonPath("$.categories[0].name").value("school"));
+    }
+
+    @Test
+    void changesWithCursorReturnsOnlyChangedRecords() throws Exception {
+        String token = accessToken("valid-google-token");
+        postCategory(token, "old-category", "old", "2026-05-05T00:00:00Z");
+        postCategory(token, "new-category", "new", "2026-05-07T00:00:00Z");
+
+        mockMvc.perform(
+                        get("/api/sync/v1/changes")
+                                .param("since", "2026-05-06T00:00:00Z")
+                                .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.categories.length()").value(1))
+                .andExpect(jsonPath("$.categories[0].id").value("new-category"));
+    }
+
+    @Test
+    void postChangesPersistsAndReturnsAuthoritativeRecords() throws Exception {
         String token = accessToken("valid-google-token");
 
         mockMvc.perform(
-                        post("/api/sync/v1/push")
+                        post("/api/sync/v1/changes")
                                 .header("Authorization", "Bearer " + token)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(
                                         """
-                                {
-                                  "categories": [
-                                    {
-                                      "id": "category-1",
-                                      "name": "학교",
-                                      "sortOrder": 0,
-                                      "createdAt": "2026-05-05T00:00:00Z",
-                                      "updatedAt": "2026-05-05T00:00:00Z"
-                                    }
-                                  ],
-                                  "todos": [
-                                    {
-                                      "id": "todo-1",
-                                      "title": "과제",
-                                      "description": "",
-                                      "categoryId": "category-1",
-                                      "startDate": "2026-05-05",
-                                      "endDate": "2026-05-06",
-                                      "completed": false,
-                                      "createdAt": "2026-05-05T00:00:00Z",
-                                      "updatedAt": "2026-05-05T00:00:00Z"
-                                    }
-                                  ],
-                                  "recurringTemplates": []
-                                }
-                                """))
+                                        {
+                                          "baseCursor": "2026-05-05T00:00:00Z",
+                                          "categories": [
+                                            {
+                                              "id": "category-1",
+                                              "name": "school",
+                                              "sortOrder": 0,
+                                              "createdAt": "2026-05-05T00:00:00Z",
+                                              "updatedAt": "2026-05-05T00:00:00Z"
+                                            }
+                                          ],
+                                          "todos": [
+                                            {
+                                              "id": "todo-1",
+                                              "title": "homework",
+                                              "description": "",
+                                              "categoryId": "category-1",
+                                              "startDate": "2026-05-05",
+                                              "endDate": "2026-05-06",
+                                              "completed": false,
+                                              "createdAt": "2026-05-05T00:00:00Z",
+                                              "updatedAt": "2026-05-05T00:00:00Z"
+                                            }
+                                          ],
+                                          "recurringTemplates": []
+                                        }
+                                        """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.categories[0].name").value("학교"))
-                .andExpect(jsonPath("$.todos[0].title").value("과제"));
+                .andExpect(jsonPath("$.serverCursor").isString())
+                .andExpect(jsonPath("$.baseCursor").value("2026-05-05T00:00:00Z"))
+                .andExpect(jsonPath("$.categories[0].name").value("school"))
+                .andExpect(jsonPath("$.todos[0].title").value("homework"));
 
-        mockMvc.perform(get("/api/sync/v1/bootstrap").header("Authorization", "Bearer " + token))
+        mockMvc.perform(get("/api/sync/v1/changes").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.categories[0].id").value("category-1"))
                 .andExpect(jsonPath("$.todos[0].id").value("todo-1"));
     }
 
     @Test
-    void bootstrapOnlyReturnsAuthenticatedUsersRecords() throws Exception {
+    void postChangesDoesNotOverwriteNewerServerRecord() throws Exception {
+        String token = accessToken("valid-google-token");
+        postCategory(token, "category-1", "newer", "2026-05-07T00:00:00Z");
+
+        postCategory(token, "category-1", "older", "2026-05-06T00:00:00Z");
+
+        mockMvc.perform(get("/api/sync/v1/changes").header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.categories[0].name").value("newer"))
+                .andExpect(jsonPath("$.categories[0].updatedAt").value("2026-05-07T00:00:00Z"));
+    }
+
+    @Test
+    void newerDeleteAppearsInIncrementalPull() throws Exception {
+        String token = accessToken("valid-google-token");
+        postCategory(token, "category-1", "school", "2026-05-05T00:00:00Z");
+
+        mockMvc.perform(
+                        post("/api/sync/v1/changes")
+                                .header("Authorization", "Bearer " + token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {
+                                          "categories": [
+                                            {
+                                              "id": "category-1",
+                                              "name": "school",
+                                              "sortOrder": 0,
+                                              "createdAt": "2026-05-05T00:00:00Z",
+                                              "updatedAt": "2026-05-07T00:00:00Z",
+                                              "deletedAt": "2026-05-07T00:00:00Z"
+                                            }
+                                          ],
+                                          "todos": [],
+                                          "recurringTemplates": []
+                                        }
+                                        """))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(
+                        get("/api/sync/v1/changes")
+                                .param("since", "2026-05-06T00:00:00Z")
+                                .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.categories[0].id").value("category-1"))
+                .andExpect(jsonPath("$.categories[0].deletedAt").value("2026-05-07T00:00:00Z"));
+    }
+
+    @Test
+    void fullSyncAppliesRequestAndReturnsFullSnapshot() throws Exception {
+        String token = accessToken("valid-google-token");
+        postCategory(token, "existing-category", "existing", "2026-05-05T00:00:00Z");
+
+        mockMvc.perform(
+                        post("/api/sync/v1/full")
+                                .header("Authorization", "Bearer " + token)
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(
+                                        """
+                                        {
+                                          "categories": [
+                                            {
+                                              "id": "new-category",
+                                              "name": "new",
+                                              "sortOrder": 1,
+                                              "createdAt": "2026-05-06T00:00:00Z",
+                                              "updatedAt": "2026-05-06T00:00:00Z"
+                                            }
+                                          ],
+                                          "todos": [],
+                                          "recurringTemplates": []
+                                        }
+                                        """))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.categories.length()").value(2));
+    }
+
+    @Test
+    void changesOnlyReturnsAuthenticatedUsersRecords() throws Exception {
         String firstUserToken = accessToken("valid-google-token");
-        pushCategory(firstUserToken, "category-1", "학교");
+        postCategory(firstUserToken, "category-1", "school", "2026-05-05T00:00:00Z");
 
         jdbcClient
                 .sql(
                         """
                         INSERT INTO users (id, google_subject, email, name, created_at, updated_at)
-                        VALUES ('other-user', 'other-subject', 'other@example.com', 'Other', '2026-05-05T00:00:00Z', '2026-05-05T00:00:00Z')
+                        VALUES ('other-user', 'other-subject', 'other@example.com', 'Other',
+                                '2026-05-05T00:00:00Z', '2026-05-05T00:00:00Z')
                         """)
                 .update();
         jdbcClient
                 .sql(
                         """
                         INSERT INTO categories (id, user_id, name, sort_order, created_at, updated_at)
-                        VALUES ('other-category', 'other-user', '개인', 0, '2026-05-05T00:00:00Z', '2026-05-05T00:00:00Z')
+                        VALUES ('other-category', 'other-user', 'personal', 0,
+                                '2026-05-05T00:00:00Z', '2026-05-05T00:00:00Z')
                         """)
                 .update();
 
         mockMvc.perform(
-                        get("/api/sync/v1/bootstrap")
+                        get("/api/sync/v1/changes")
                                 .header("Authorization", "Bearer " + firstUserToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.categories.length()").value(1))
-                .andExpect(jsonPath("$.categories[0].name").value("학교"));
+                .andExpect(jsonPath("$.categories[0].name").value("school"));
     }
 
-    private void pushCategory(String token, String id, String name) throws Exception {
+    private void postCategory(String token, String id, String name, String updatedAt)
+            throws Exception {
         mockMvc.perform(
-                        post("/api/sync/v1/push")
+                        post("/api/sync/v1/changes")
                                 .header("Authorization", "Bearer " + token)
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content(
                                         """
-                                {
-                                  "categories": [
-                                    {
-                                      "id": "%s",
-                                      "name": "%s",
-                                      "sortOrder": 0,
-                                      "createdAt": "2026-05-05T00:00:00Z",
-                                      "updatedAt": "2026-05-05T00:00:00Z"
-                                    }
-                                  ],
-                                  "todos": [],
-                                  "recurringTemplates": []
-                                }
-                                """
-                                                .formatted(id, name)))
+                                        {
+                                          "categories": [
+                                            {
+                                              "id": "%s",
+                                              "name": "%s",
+                                              "sortOrder": 0,
+                                              "createdAt": "2026-05-05T00:00:00Z",
+                                              "updatedAt": "%s"
+                                            }
+                                          ],
+                                          "todos": [],
+                                          "recurringTemplates": []
+                                        }
+                                        """
+                                                .formatted(id, name, updatedAt)))
                 .andExpect(status().isOk());
     }
 

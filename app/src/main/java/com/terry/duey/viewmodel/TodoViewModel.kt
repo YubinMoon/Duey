@@ -1,6 +1,7 @@
 package com.terry.duey.viewmodel
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
@@ -16,6 +17,9 @@ import com.terry.duey.model.Category
 import com.terry.duey.model.RecurrenceTypes
 import com.terry.duey.model.RecurringTemplate
 import com.terry.duey.model.TodoItem
+import com.terry.duey.sync.RemoteCategory
+import com.terry.duey.sync.RemoteRecurringTemplate
+import com.terry.duey.sync.RemoteTodo
 import com.terry.duey.sync.SyncApiClient
 import com.terry.duey.sync.SyncPayload
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import com.terry.duey.data.syncRecurringSchedules as syncRecurringSchedulesForDatabase
 
 private data class TodoImportKey(
@@ -60,6 +65,9 @@ private val recurringTemplateComparator =
 private val categoryComparator =
     compareBy<Category>({ it.sortOrder }, { it.name })
 
+private const val SYNC_PREFS = "duey_sync"
+private const val KEY_LAST_SYNC_CURSOR = "last_sync_cursor"
+
 class TodoViewModel(application: Application) : AndroidViewModel(application) {
     sealed interface VoiceInputUiState {
         data object Idle : VoiceInputUiState
@@ -75,6 +83,7 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
     private val voiceParser = ScheduleVoiceParser()
     private val authApiClient = AuthApiClient()
     private val authSession = AuthSession(application)
+    private val syncPreferences = application.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
     private val syncApiClient = SyncApiClient()
     private val _voiceInputState = MutableStateFlow<VoiceInputUiState>(VoiceInputUiState.Idle)
     val voiceInputState: StateFlow<VoiceInputUiState> = _voiceInputState
@@ -109,11 +118,13 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         syncRecurringSchedules()
+        syncFromServer()
     }
 
     fun addTodo(item: TodoItem) {
         viewModelScope.launch {
-            todoDao.insertTodo(item.normalized())
+            todoDao.insertTodo(item.normalized().withSyncMetadata())
+            uploadDirtyChanges()
         }
     }
 
@@ -144,41 +155,74 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             result.fold(
                 onSuccess = {
                     authSession.save(it.accessToken, it.refreshToken)
-                    bootstrapFreshInstallData(it.accessToken)
+                    importFreshInstallData(it.accessToken)
                 },
                 onFailure = { _voiceInputState.value = VoiceInputUiState.Error(it.message ?: "로그인에 실패했습니다.") },
             )
         }
     }
 
-    private suspend fun bootstrapFreshInstallData(accessToken: String) {
+    private suspend fun importFreshInstallData(accessToken: String) {
         if (todos.value.isNotEmpty() || categories.value.isNotEmpty() || recurringTemplates.value.isNotEmpty()) return
 
         val payload = withContext(Dispatchers.IO) {
-            syncApiClient.bootstrap(accessToken).getOrNull()
+            syncApiClient.getChanges(accessToken).getOrNull()
         } ?: return
 
-        importBootstrapPayload(payload)
+        importSyncPayload(payload.payload)
+        saveSyncCursor(payload.serverCursor)
     }
 
-    private suspend fun importBootstrapPayload(payload: SyncPayload) {
+    private suspend fun importSyncPayload(payload: SyncPayload) {
         database.withTransaction {
             val categoryIdByRemoteId = mutableMapOf<String, Long>()
+            categoryDao.getAllCategoriesSnapshot()
+                .filter { it.remoteId.isNotBlank() }
+                .forEach { categoryIdByRemoteId[it.remoteId] = it.id }
             payload.categories
-                .filter { it.deletedAt.isBlank() && it.name.isNotBlank() }
                 .forEach { remote ->
-                    val localId = categoryDao.insertCategory(Category(name = remote.name, sortOrder = remote.sortOrder))
-                    if (localId > 0L) {
-                        categoryIdByRemoteId[remote.id] = localId
+                    if (remote.id.isBlank()) return@forEach
+                    val existing = categoryDao.getCategoryByRemoteId(remote.id)
+                    if (remote.deletedAt.isNotBlank()) {
+                        existing?.let { categoryDao.updateCategory(it.copy(deletedAt = remote.deletedAt, syncDirty = false)) }
+                        return@forEach
                     }
+                    if (remote.name.isBlank()) return@forEach
+                    val category = Category(
+                        id = existing?.id ?: 0,
+                        name = remote.name,
+                        sortOrder = remote.sortOrder,
+                        remoteId = remote.id,
+                        createdAt = remote.createdAt,
+                        updatedAt = remote.updatedAt,
+                        deletedAt = null,
+                        syncDirty = false,
+                    )
+                    val localId = if (existing != null) {
+                        categoryDao.updateCategory(category)
+                        existing.id
+                    } else {
+                        categoryDao.insertCategory(category)
+                    }
+                    if (localId > 0L) categoryIdByRemoteId[remote.id] = localId
                 }
 
             val templateIdByRemoteId = mutableMapOf<String, Long>()
+            recurringTemplateDao.getAllTemplatesSnapshot()
+                .filter { it.remoteId.isNotBlank() }
+                .forEach { templateIdByRemoteId[it.remoteId] = it.id }
             payload.recurringTemplates
-                .filter { it.deletedAt.isBlank() && it.title.isNotBlank() }
                 .forEach { remote ->
-                    val localId = recurringTemplateDao.insertTemplate(
+                    if (remote.id.isBlank()) return@forEach
+                    val existing = recurringTemplateDao.getTemplateByRemoteId(remote.id)
+                    if (remote.deletedAt.isNotBlank()) {
+                        existing?.let { recurringTemplateDao.updateTemplate(it.copy(deletedAt = remote.deletedAt, syncDirty = false)) }
+                        return@forEach
+                    }
+                    if (remote.title.isBlank()) return@forEach
+                    val template =
                         RecurringTemplate(
+                            id = existing?.id ?: 0,
                             title = remote.title,
                             description = remote.description,
                             categoryId = categoryIdByRemoteId[remote.categoryId],
@@ -191,16 +235,33 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                             lastGeneratedUntil = remote.lastGeneratedUntil
                                 .takeIf(String::isNotBlank)
                                 ?.let(AppDate::fromStorageString),
-                        ).normalized(),
-                    )
+                            remoteId = remote.id,
+                            createdAt = remote.createdAt,
+                            updatedAt = remote.updatedAt,
+                            deletedAt = null,
+                            syncDirty = false,
+                        ).normalized()
+                    val localId = if (existing != null) {
+                        recurringTemplateDao.updateTemplate(template)
+                        existing.id
+                    } else {
+                        recurringTemplateDao.insertTemplate(template)
+                    }
                     templateIdByRemoteId[remote.id] = localId
                 }
 
             payload.todos
-                .filter { it.deletedAt.isBlank() && it.title.isNotBlank() }
                 .forEach { remote ->
-                    todoDao.insertTodo(
+                    if (remote.id.isBlank()) return@forEach
+                    val existing = todoDao.getTodoByRemoteId(remote.id)
+                    if (remote.deletedAt.isNotBlank()) {
+                        existing?.let { todoDao.updateTodo(it.copy(deletedAt = remote.deletedAt, syncDirty = false)) }
+                        return@forEach
+                    }
+                    if (remote.title.isBlank()) return@forEach
+                    val todo =
                         TodoItem(
+                            id = existing?.id ?: 0,
                             title = remote.title,
                             description = remote.description,
                             categoryId = categoryIdByRemoteId[remote.categoryId],
@@ -211,9 +272,93 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                             recurringOccurrenceDate = remote.recurringOccurrenceDate
                                 .takeIf(String::isNotBlank)
                                 ?.let(AppDate::fromStorageString),
-                        ).normalized(),
-                    )
+                            remoteId = remote.id,
+                            createdAt = remote.createdAt,
+                            updatedAt = remote.updatedAt,
+                            deletedAt = null,
+                            syncDirty = false,
+                        ).normalized()
+                    if (existing != null) {
+                        todoDao.updateTodo(todo)
+                    } else {
+                        todoDao.insertTodo(todo)
+                    }
                 }
+        }
+    }
+
+    fun syncFromServer() {
+        viewModelScope.launch {
+            val cursor = syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null)
+            val payload = withContext(Dispatchers.IO) {
+                syncApiClient.getChanges(authSession.accessToken(), cursor).getOrNull()
+            } ?: return@launch
+            importSyncPayload(payload.payload)
+            saveSyncCursor(payload.serverCursor)
+        }
+    }
+
+    fun fullSync(onComplete: (Boolean) -> Unit = {}) {
+        viewModelScope.launch {
+            val payload = dirtySyncPayload()
+            val result = withContext(Dispatchers.IO) {
+                syncApiClient.fullSync(authSession.accessToken(), payload, syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null))
+            }
+            result.getOrNull()?.let {
+                importSyncPayload(it.payload)
+                clearDirty(payload)
+                saveSyncCursor(it.serverCursor)
+            }
+            onComplete(result.isSuccess)
+        }
+    }
+
+    private suspend fun uploadDirtyChanges() {
+        val payload = dirtySyncPayload()
+        if (payload.categories.isEmpty() && payload.todos.isEmpty() && payload.recurringTemplates.isEmpty()) return
+        val result = withContext(Dispatchers.IO) {
+            syncApiClient.postChanges(authSession.accessToken(), payload, syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null))
+        }
+        if (result.isSuccess) {
+            result.getOrNull()?.let {
+                importSyncPayload(it.payload)
+                saveSyncCursor(it.serverCursor)
+            }
+            clearDirty(payload)
+        }
+    }
+
+    private suspend fun dirtySyncPayload(): SyncPayload {
+        val categories = categoryDao.getDirtyCategories()
+        val categoryRemoteIdsByLocalId = categoryDao.getAllCategoriesSnapshot().associate { it.id to it.remoteId }
+        val templates = recurringTemplateDao.getDirtyTemplates()
+        val templateRemoteIdsByLocalId = recurringTemplateDao.getAllTemplatesSnapshot().associate { it.id to it.remoteId }
+        return SyncPayload(
+            categories = categories.map { it.toRemoteCategory() },
+            todos = todoDao.getDirtyTodos().map { todo ->
+                todo.toRemoteTodo(categoryRemoteIdsByLocalId, templateRemoteIdsByLocalId)
+            },
+            recurringTemplates = templates.map { template ->
+                template.toRemoteRecurringTemplate(categoryRemoteIdsByLocalId)
+            },
+        )
+    }
+
+    private suspend fun clearDirty(payload: SyncPayload) {
+        payload.categories.map(RemoteCategory::id).takeIf(List<String>::isNotEmpty)?.let {
+            categoryDao.clearDirtyByRemoteIds(it)
+        }
+        payload.todos.map(RemoteTodo::id).takeIf(List<String>::isNotEmpty)?.let {
+            todoDao.clearDirtyByRemoteIds(it)
+        }
+        payload.recurringTemplates.map(RemoteRecurringTemplate::id).takeIf(List<String>::isNotEmpty)?.let {
+            recurringTemplateDao.clearDirtyByRemoteIds(it)
+        }
+    }
+
+    private fun saveSyncCursor(serverCursor: String) {
+        if (serverCursor.isNotBlank()) {
+            syncPreferences.edit().putString(KEY_LAST_SYNC_CURSOR, serverCursor).apply()
         }
     }
 
@@ -226,8 +371,10 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             todoDao.updateTodo(
                 updatedItem
                     .normalized()
-                    .copy(recurringTemplateId = null, recurringOccurrenceDate = null),
+                    .copy(recurringTemplateId = null, recurringOccurrenceDate = null)
+                    .withUpdatedSyncMetadata(),
             )
+            uploadDirtyChanges()
         }
     }
 
@@ -235,19 +382,25 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
         if (idsToRemove.isEmpty()) return
 
         viewModelScope.launch {
-            todoDao.deleteTodosByIds(idsToRemove.toList())
+            todoDao.markDeletedByIds(idsToRemove.toList(), nowIso())
+            uploadDirtyChanges()
         }
     }
 
     fun toggleTodoCompletion(id: Long) {
         viewModelScope.launch {
             todoDao.toggleCompletion(id)
+            todos.value.firstOrNull { it.id == id }?.let { todo ->
+                todoDao.updateTodo(todo.copy(isCompleted = !todo.isCompleted).withUpdatedSyncMetadata())
+            }
+            uploadDirtyChanges()
         }
     }
 
     fun deleteTodo(id: Long) {
         viewModelScope.launch {
-            todoDao.deleteTodo(id)
+            todoDao.markDeleted(id, nowIso())
+            uploadDirtyChanges()
         }
     }
 
@@ -260,10 +413,11 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
     fun addRecurringTemplate(template: RecurringTemplate) {
         viewModelScope.launch {
             database.withTransaction {
-                val normalizedTemplate = template.normalized().copy(id = 0, lastGeneratedUntil = null)
+                val normalizedTemplate = template.normalized().copy(id = 0, lastGeneratedUntil = null).withSyncMetadata()
                 val id = recurringTemplateDao.insertTemplate(normalizedTemplate)
                 syncRecurringTemplate(database, normalizedTemplate.copy(id = id))
             }
+            uploadDirtyChanges()
         }
     }
 
@@ -272,8 +426,9 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             database.withTransaction {
                 todoDao.detachCompletedTodosByTemplateId(templateId)
                 todoDao.deleteIncompleteTodosByTemplateId(templateId)
-                recurringTemplateDao.deleteTemplate(templateId)
+                recurringTemplateDao.markDeleted(templateId, nowIso())
             }
+            uploadDirtyChanges()
         }
     }
 
@@ -291,10 +446,11 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             if (categories.value.any { it.name == normalizedName }) return@launch
 
             val nextSortOrder = (categories.value.maxOfOrNull { it.sortOrder } ?: -1) + 1
-            val category = Category(name = normalizedName, sortOrder = nextSortOrder)
+            val category = Category(name = normalizedName, sortOrder = nextSortOrder).withSyncMetadata()
             val id = categoryDao.insertCategory(category)
             if (id > 0L) {
                 onAdded(category.copy(id = id))
+                uploadDirtyChanges()
             }
         }
     }
@@ -306,7 +462,10 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             if (categories.value.any { it.id != categoryId && it.name == normalizedName }) return@launch
 
-            categoryDao.updateCategoryName(categoryId, normalizedName)
+            categories.value.firstOrNull { it.id == categoryId }?.let { category ->
+                categoryDao.updateCategory(category.copy(name = normalizedName).withUpdatedSyncMetadata())
+                uploadDirtyChanges()
+            }
         }
     }
 
@@ -317,8 +476,9 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             database.withTransaction {
                 todoDao.clearCategory(categoryId)
                 recurringTemplateDao.clearCategory(categoryId)
-                categoryDao.deleteCategory(categoryId)
+                categoryDao.markDeleted(categoryId, nowIso())
             }
+            uploadDirtyChanges()
         }
     }
 
@@ -326,9 +486,10 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             categoryDao.updateCategories(
                 orderedCategories.mapIndexed { index, category ->
-                    category.copy(sortOrder = index)
+                    category.copy(sortOrder = index).withUpdatedSyncMetadata()
                 },
             )
+            uploadDirtyChanges()
         }
     }
 
@@ -421,7 +582,7 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                     }.trim()
                     if (name.isNotBlank() && existingCategoryNames.add(name)) {
                         val sortOrder = (raw as? JSONObject)?.optInt("sortOrder", nextSortOrder) ?: nextSortOrder
-                        categoryDao.insertCategory(Category(name = name, sortOrder = sortOrder))
+                        categoryDao.insertCategory(Category(name = name, sortOrder = sortOrder).withSyncMetadata())
                         nextSortOrder = maxOf(nextSortOrder, sortOrder + 1)
                     }
                 }
@@ -439,7 +600,7 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                     val originalId = source.optLong("id", 0L)
                     val template = source.toRecurringTemplate(categoryIdsByName).normalized()
                     val existingId = existingTemplateIdsByKey[template.toImportKey(::categoryName)]
-                    val mappedId = existingId ?: recurringTemplateDao.insertTemplate(template.copy(id = 0))
+                    val mappedId = existingId ?: recurringTemplateDao.insertTemplate(template.copy(id = 0).withSyncMetadata())
                     if (originalId > 0L) {
                         templateIdMap[originalId] = mappedId
                     }
@@ -451,7 +612,7 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                     val item = importedTodos.getJSONObject(index).toTodoItem(templateIdMap, categoryIdsByName).normalized()
                     val key = item.toImportKey(::categoryName)
                     if (existingKeys.add(key)) {
-                        todoDao.insertTodo(item)
+                        todoDao.insertTodo(item.withSyncMetadata())
                         addedCount++
                     }
                 }
@@ -459,6 +620,7 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         syncRecurringSchedulesForDatabase(database)
+        uploadDirtyChanges()
 
         addedCount
     } catch (_: Exception) {
@@ -506,6 +668,20 @@ private fun TodoItem.normalized(): TodoItem = copy(
     description = description.trim(),
 )
 
+private fun TodoItem.withSyncMetadata(): TodoItem {
+    val now = nowIso()
+    return copy(
+        createdAt = createdAt.ifBlank { now },
+        updatedAt = updatedAt.ifBlank { now },
+        syncDirty = true,
+    )
+}
+
+private fun TodoItem.withUpdatedSyncMetadata(): TodoItem = copy(
+    updatedAt = nowIso(),
+    syncDirty = true,
+)
+
 private fun RecurringTemplate.normalized(): RecurringTemplate {
     val cleanType = when (repeatType) {
         RecurrenceTypes.WEEKLY -> RecurrenceTypes.WEEKLY
@@ -526,6 +702,82 @@ private fun RecurringTemplate.normalized(): RecurringTemplate {
         periodLengthDays = periodLengthDays.coerceAtLeast(1),
     )
 }
+
+private fun Category.withSyncMetadata(): Category {
+    val now = nowIso()
+    return copy(
+        createdAt = createdAt.ifBlank { now },
+        updatedAt = updatedAt.ifBlank { now },
+        syncDirty = true,
+    )
+}
+
+private fun Category.withUpdatedSyncMetadata(): Category = copy(
+    updatedAt = nowIso(),
+    syncDirty = true,
+)
+
+private fun RecurringTemplate.withSyncMetadata(): RecurringTemplate {
+    val now = nowIso()
+    return copy(
+        createdAt = createdAt.ifBlank { now },
+        updatedAt = updatedAt.ifBlank { now },
+        syncDirty = true,
+    )
+}
+
+private fun RecurringTemplate.withUpdatedSyncMetadata(): RecurringTemplate = copy(
+    updatedAt = nowIso(),
+    syncDirty = true,
+)
+
+private fun Category.toRemoteCategory(): RemoteCategory = RemoteCategory(
+    id = remoteId,
+    name = name,
+    sortOrder = sortOrder,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt.orEmpty(),
+)
+
+private fun TodoItem.toRemoteTodo(
+    categoryRemoteIdsByLocalId: Map<Long, String>,
+    templateRemoteIdsByLocalId: Map<Long, String>,
+): RemoteTodo = RemoteTodo(
+    id = remoteId,
+    title = title,
+    description = description,
+    categoryId = categoryId?.let { categoryRemoteIdsByLocalId[it] }.orEmpty(),
+    startDate = startDate.toStorageString(),
+    endDate = endDate.toStorageString(),
+    completed = isCompleted,
+    recurringTemplateId = recurringTemplateId?.let { templateRemoteIdsByLocalId[it] }.orEmpty(),
+    recurringOccurrenceDate = recurringOccurrenceDate?.toStorageString().orEmpty(),
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt.orEmpty(),
+)
+
+private fun RecurringTemplate.toRemoteRecurringTemplate(
+    categoryRemoteIdsByLocalId: Map<Long, String>,
+): RemoteRecurringTemplate = RemoteRecurringTemplate(
+    id = remoteId,
+    title = title,
+    description = description,
+    categoryId = categoryId?.let { categoryRemoteIdsByLocalId[it] }.orEmpty(),
+    repeatStartDate = repeatStartDate.toStorageString(),
+    repeatEndDate = repeatEndDate.toStorageString(),
+    repeatType = repeatType,
+    weeklyDays = weeklyDays,
+    monthlyDay = monthlyDay,
+    periodLengthDays = periodLengthDays,
+    lastGeneratedUntil = lastGeneratedUntil?.toStorageString().orEmpty(),
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt.orEmpty(),
+)
+
+private fun nowIso(): String = Instant.now().toString()
 
 private fun TodoItem.toImportKey(categoryNameForId: (Long?) -> String): TodoImportKey = TodoImportKey(
     title = title,

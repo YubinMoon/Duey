@@ -6,6 +6,8 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 data class SyncPayload(
     val categories: List<RemoteCategory>,
@@ -13,10 +15,17 @@ data class SyncPayload(
     val recurringTemplates: List<RemoteRecurringTemplate>,
 )
 
+data class SyncResponse(
+    val serverCursor: String,
+    val payload: SyncPayload,
+)
+
 data class RemoteCategory(
     val id: String,
     val name: String,
     val sortOrder: Int,
+    val createdAt: String,
+    val updatedAt: String,
     val deletedAt: String,
 )
 
@@ -30,6 +39,8 @@ data class RemoteTodo(
     val completed: Boolean,
     val recurringTemplateId: String,
     val recurringOccurrenceDate: String,
+    val createdAt: String,
+    val updatedAt: String,
     val deletedAt: String,
 )
 
@@ -45,13 +56,19 @@ data class RemoteRecurringTemplate(
     val monthlyDay: Int,
     val periodLengthDays: Int,
     val lastGeneratedUntil: String,
+    val createdAt: String,
+    val updatedAt: String,
     val deletedAt: String,
 )
 
 class SyncApiClient {
-    fun bootstrap(accessToken: String?): Result<SyncPayload> = runCatching {
+    fun getChanges(accessToken: String?, since: String? = null): Result<SyncResponse> = runCatching {
+        val sinceQuery = since
+            ?.takeIf(String::isNotBlank)
+            ?.let { "?since=${URLEncoder.encode(it, StandardCharsets.UTF_8.name())}" }
+            .orEmpty()
         val connection =
-            (URL("${BuildConfig.SERVER_BASE_URL.trimEnd('/')}/api/sync/v1/bootstrap").openConnection() as HttpURLConnection)
+            (URL("${BuildConfig.SERVER_BASE_URL.trimEnd('/')}/api/sync/v1/changes$sinceQuery").openConnection() as HttpURLConnection)
                 .apply {
                     requestMethod = "GET"
                     if (!accessToken.isNullOrBlank()) {
@@ -66,8 +83,46 @@ class SyncApiClient {
             val errorText = connection.errorStream?.reader()?.use { it.readText() }.orEmpty()
             throw IllegalStateException(errorText.ifBlank { "동기화에 실패했습니다." })
         }
-        JSONObject(responseText).toSyncPayload()
+        JSONObject(responseText).toSyncResponse()
     }
+
+    fun postChanges(accessToken: String?, payload: SyncPayload, baseCursor: String? = null): Result<SyncResponse> = postSync(accessToken, "changes", payload, baseCursor)
+
+    fun fullSync(accessToken: String?, payload: SyncPayload, baseCursor: String? = null): Result<SyncResponse> = postSync(accessToken, "full", payload, baseCursor)
+
+    private fun postSync(
+        accessToken: String?,
+        path: String,
+        payload: SyncPayload,
+        baseCursor: String?,
+    ): Result<SyncResponse> = runCatching {
+        val body = payload.toRequestJson(baseCursor).toString().toByteArray(StandardCharsets.UTF_8)
+        val connection =
+            (URL("${BuildConfig.SERVER_BASE_URL.trimEnd('/')}/api/sync/v1/$path").openConnection() as HttpURLConnection)
+                .apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                    if (!accessToken.isNullOrBlank()) {
+                        setRequestProperty("Authorization", "Bearer $accessToken")
+                    }
+                    connectTimeout = 10_000
+                    readTimeout = 15_000
+                }
+        connection.outputStream.use { it.write(body) }
+        val responseText = if (connection.responseCode in 200..299) {
+            BufferedReader(connection.inputStream.reader()).use { it.readText() }
+        } else {
+            val errorText = connection.errorStream?.reader()?.use { it.readText() }.orEmpty()
+            throw IllegalStateException(errorText.ifBlank { "?숆린?붿뿉 ?ㅽ뙣?덉뒿?덈떎." })
+        }
+        JSONObject(responseText).toSyncResponse()
+    }
+
+    private fun JSONObject.toSyncResponse(): SyncResponse = SyncResponse(
+        serverCursor = optString("serverCursor"),
+        payload = toSyncPayload(),
+    )
 
     private fun JSONObject.toSyncPayload(): SyncPayload = SyncPayload(
         categories = optJSONArray("categories").orEmpty().mapObjects { json ->
@@ -75,6 +130,8 @@ class SyncApiClient {
                 id = json.optString("id"),
                 name = json.optString("name"),
                 sortOrder = json.optInt("sortOrder"),
+                createdAt = json.optString("createdAt"),
+                updatedAt = json.optString("updatedAt"),
                 deletedAt = json.optString("deletedAt"),
             )
         },
@@ -89,6 +146,8 @@ class SyncApiClient {
                 completed = json.optBoolean("completed"),
                 recurringTemplateId = json.optString("recurringTemplateId"),
                 recurringOccurrenceDate = json.optString("recurringOccurrenceDate"),
+                createdAt = json.optString("createdAt"),
+                updatedAt = json.optString("updatedAt"),
                 deletedAt = json.optString("deletedAt"),
             )
         },
@@ -105,10 +164,62 @@ class SyncApiClient {
                 monthlyDay = json.optInt("monthlyDay", 1),
                 periodLengthDays = json.optInt("periodLengthDays", 1),
                 lastGeneratedUntil = json.optString("lastGeneratedUntil"),
+                createdAt = json.optString("createdAt"),
+                updatedAt = json.optString("updatedAt"),
                 deletedAt = json.optString("deletedAt"),
             )
         },
     )
+
+    private fun SyncPayload.toRequestJson(baseCursor: String?): JSONObject = JSONObject().apply {
+        if (!baseCursor.isNullOrBlank()) {
+            put("baseCursor", baseCursor)
+        }
+        put("categories", JSONArray().apply { categories.forEach { put(it.toJson()) } })
+        put("todos", JSONArray().apply { todos.forEach { put(it.toJson()) } })
+        put("recurringTemplates", JSONArray().apply { recurringTemplates.forEach { put(it.toJson()) } })
+    }
+
+    private fun RemoteCategory.toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("sortOrder", sortOrder)
+        put("createdAt", createdAt)
+        put("updatedAt", updatedAt)
+        put("deletedAt", deletedAt)
+    }
+
+    private fun RemoteTodo.toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("title", title)
+        put("description", description)
+        put("categoryId", categoryId)
+        put("startDate", startDate)
+        put("endDate", endDate)
+        put("completed", completed)
+        put("recurringTemplateId", recurringTemplateId)
+        put("recurringOccurrenceDate", recurringOccurrenceDate)
+        put("createdAt", createdAt)
+        put("updatedAt", updatedAt)
+        put("deletedAt", deletedAt)
+    }
+
+    private fun RemoteRecurringTemplate.toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("title", title)
+        put("description", description)
+        put("categoryId", categoryId)
+        put("repeatStartDate", repeatStartDate)
+        put("repeatEndDate", repeatEndDate)
+        put("repeatType", repeatType)
+        put("weeklyDays", weeklyDays)
+        put("monthlyDay", monthlyDay)
+        put("periodLengthDays", periodLengthDays)
+        put("lastGeneratedUntil", lastGeneratedUntil)
+        put("createdAt", createdAt)
+        put("updatedAt", updatedAt)
+        put("deletedAt", deletedAt)
+    }
 
     private fun JSONArray?.orEmpty(): JSONArray = this ?: JSONArray()
 

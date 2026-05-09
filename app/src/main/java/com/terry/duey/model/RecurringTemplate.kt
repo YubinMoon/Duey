@@ -2,6 +2,7 @@ package com.terry.duey.model
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
+import java.util.UUID
 
 object RecurrenceTypes {
     const val DAILY = "DAILY"
@@ -23,4 +24,9 @@ data class RecurringTemplate(
     val monthlyDay: Int = 1,
     val periodLengthDays: Int = 1,
     val lastGeneratedUntil: AppDate? = null,
+    val remoteId: String = UUID.randomUUID().toString(),
+    val createdAt: String = "",
+    val updatedAt: String = "",
+    val deletedAt: String? = null,
+    val syncDirty: Boolean = true,
 )

@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -17,14 +18,23 @@ public class SyncController {
         this.syncRepository = syncRepository;
     }
 
-    @GetMapping("/bootstrap")
-    public SyncPayload bootstrap(@AuthenticationPrincipal UserPrincipal user) {
-        return syncRepository.bootstrap(user.userId());
+    @GetMapping("/changes")
+    public SyncChangeSet getChanges(
+            @AuthenticationPrincipal UserPrincipal user,
+            @RequestParam(name = "since", required = false) String since) {
+        return syncRepository.changes(user.userId(), since);
     }
 
-    @PostMapping("/push")
-    public SyncPayload push(
-            @AuthenticationPrincipal UserPrincipal user, @RequestBody SyncPayload request) {
-        return syncRepository.push(user.userId(), request);
+    @PostMapping("/changes")
+    public SyncChangeSet postChanges(
+            @AuthenticationPrincipal UserPrincipal user, @RequestBody SyncChangeSet request) {
+        return syncRepository.applyChanges(user.userId(), request);
+    }
+
+    @PostMapping("/full")
+    public SyncChangeSet fullSync(
+            @AuthenticationPrincipal UserPrincipal user,
+            @RequestBody(required = false) SyncChangeSet request) {
+        return syncRepository.fullSync(user.userId(), request);
     }
 }

@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.util.Calendar
+import java.util.UUID
 
 data class AppDate(
     val year: Int,
@@ -92,6 +93,11 @@ data class TodoItem(
     val categoryId: Long? = null,
     val recurringTemplateId: Long? = null,
     val recurringOccurrenceDate: AppDate? = null,
+    val remoteId: String = UUID.randomUUID().toString(),
+    val createdAt: String = "",
+    val updatedAt: String = "",
+    val deletedAt: String? = null,
+    val syncDirty: Boolean = true,
 )
 
 @Entity(
@@ -103,4 +109,9 @@ data class Category(
     val id: Long = 0,
     val name: String,
     val sortOrder: Int,
+    val remoteId: String = UUID.randomUUID().toString(),
+    val createdAt: String = "",
+    val updatedAt: String = "",
+    val deletedAt: String? = null,
+    val syncDirty: Boolean = true,
 )

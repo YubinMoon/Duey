@@ -28,7 +28,7 @@ public class AiController {
             @RequestParam("audio") MultipartFile audio,
             @RequestParam("mimeType") String mimeType)
             throws IOException {
-        SyncPayload userData = syncRepository.bootstrap(user.userId());
+        SyncPayload userData = syncRepository.snapshot(user.userId());
         return scheduleAiProvider.parseAudio(audio.getBytes(), mimeType, userData);
     }
 }
