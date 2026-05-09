@@ -4,6 +4,7 @@ import com.terry.duey.ai.ParsedScheduleDraft;
 import com.terry.duey.ai.ScheduleAiProvider;
 import com.terry.duey.auth.GoogleTokenVerifier;
 import com.terry.duey.auth.GoogleUser;
+import com.terry.duey.sync.SyncPayload;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -35,14 +36,21 @@ public class ApiTestConfig {
                 new AtomicReference<>(
                         new ParsedScheduleDraft("시험", "설명", "학교", "2026-05-05", "2026-05-05"));
         private final AtomicReference<RuntimeException> nextFailure = new AtomicReference<>();
+        private final AtomicReference<SyncPayload> lastUserData = new AtomicReference<>();
 
         @Override
-        public ParsedScheduleDraft parseAudio(byte[] audioBytes, String mimeType) {
+        public ParsedScheduleDraft parseAudio(
+                byte[] audioBytes, String mimeType, SyncPayload userData) {
+            lastUserData.set(userData);
             RuntimeException failure = nextFailure.getAndSet(null);
             if (failure != null) {
                 throw failure;
             }
             return nextResponse.get();
+        }
+
+        public SyncPayload lastUserData() {
+            return lastUserData.get();
         }
 
         public void failNextProviderResponse() {

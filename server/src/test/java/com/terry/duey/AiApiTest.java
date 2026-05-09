@@ -1,5 +1,6 @@
 package com.terry.duey;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -67,6 +68,52 @@ class AiApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("시험"))
                 .andExpect(jsonPath("$.startDate").value("2026-05-05"));
+    }
+
+    @Test
+    void voiceApi_passesAuthenticatedUsersScheduleDataToProvider() throws Exception {
+        String token = accessToken();
+        String userId =
+                jdbcClient
+                        .sql("SELECT id FROM users WHERE google_subject = 'google-subject-1'")
+                        .query(String.class)
+                        .single();
+        jdbcClient
+                .sql(
+                        """
+                        INSERT INTO categories (id, user_id, name, sort_order, created_at, updated_at)
+                        VALUES ('category-1', :userId, '학교', 1, '2026-05-05T00:00:00Z', '2026-05-05T00:00:00Z')
+                        """)
+                .param("userId", userId)
+                .update();
+        jdbcClient
+                .sql(
+                        """
+                        INSERT INTO todos (
+                            id, user_id, title, description, category_id, start_date, end_date, is_completed,
+                            created_at, updated_at
+                        ) VALUES (
+                            'todo-1', :userId, '과제', '', 'category-1', '2026-05-06', '2026-05-06', 0,
+                            '2026-05-05T00:00:00Z', '2026-05-05T00:00:00Z'
+                        )
+                        """)
+                .param("userId", userId)
+                .update();
+
+        mockMvc.perform(
+                        multipart("/api/ai/schedule/voice")
+                                .file(
+                                        new MockMultipartFile(
+                                                "audio",
+                                                "voice.m4a",
+                                                "audio/mp4",
+                                                "audio".getBytes()))
+                                .param("mimeType", "audio/mp4")
+                                .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk());
+
+        assertEquals("학교", aiProvider.lastUserData().categories().get(0).name());
+        assertEquals("과제", aiProvider.lastUserData().todos().get(0).title());
     }
 
     @Test
