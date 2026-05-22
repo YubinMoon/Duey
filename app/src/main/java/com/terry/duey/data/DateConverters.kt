@@ -20,29 +20,25 @@ class DateConverters {
     fun fromScheduleType(value: ScheduleType): String = value.name
 
     @TypeConverter
-    fun toScheduleType(value: String): ScheduleType =
-        ScheduleType.entries.firstOrNull { it.name == value } ?: ScheduleType.PERIODIC_TASK
+    fun toScheduleType(value: String): ScheduleType = ScheduleType.entries.firstOrNull { it.name == value } ?: ScheduleType.PERIODIC_TASK
 
     @TypeConverter
     fun fromScheduleStatus(value: ScheduleStatus): String = value.name
 
     @TypeConverter
-    fun toScheduleStatus(value: String): ScheduleStatus =
-        ScheduleStatus.entries.firstOrNull { it.name == value } ?: ScheduleStatus.ACTIVE
+    fun toScheduleStatus(value: String): ScheduleStatus = ScheduleStatus.entries.firstOrNull { it.name == value } ?: ScheduleStatus.ACTIVE
 
     @TypeConverter
     fun fromPriority(value: Priority): String = value.name
 
     @TypeConverter
-    fun toPriority(value: String): Priority =
-        Priority.entries.firstOrNull { it.name == value } ?: Priority.NORMAL
+    fun toPriority(value: String): Priority = Priority.entries.firstOrNull { it.name == value } ?: Priority.NORMAL
 
     @TypeConverter
     fun fromCompletionMode(value: CompletionMode): String = value.name
 
     @TypeConverter
-    fun toCompletionMode(value: String): CompletionMode =
-        CompletionMode.entries.firstOrNull { it.name == value } ?: CompletionMode.CHECK
+    fun toCompletionMode(value: String): CompletionMode = CompletionMode.entries.firstOrNull { it.name == value } ?: CompletionMode.CHECK
 
     @TypeConverter
     fun fromRecurrenceRule(value: RecurrenceRule?): String? = value?.expression

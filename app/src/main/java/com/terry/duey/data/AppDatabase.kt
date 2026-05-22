@@ -11,7 +11,7 @@ import com.terry.duey.model.Category
 import com.terry.duey.model.RecurringTemplate
 import com.terry.duey.model.TodoItem
 
-@Database(entities = [TodoItem::class, Category::class, RecurringTemplate::class], version = 2, exportSchema = false)
+@Database(entities = [TodoItem::class, Category::class, RecurringTemplate::class], version = 3, exportSchema = false)
 @TypeConverters(DateConverters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun todoDao(): TodoDao
@@ -30,7 +30,7 @@ abstract class AppDatabase : RoomDatabase() {
                         AppDatabase::class.java,
                         "duey_v1_database",
                     )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
             instance = database
             database
@@ -45,22 +45,49 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                addScheduleMetadataColumns(db)
+                addSyncColumns(db, "todos")
+                addSyncColumns(db, "categories")
+                addSyncColumns(db, "recurring_templates")
+            }
+        }
+
         private fun addScheduleMetadataColumns(db: SupportSQLiteDatabase) {
-            db.execSQL("ALTER TABLE todos ADD COLUMN scheduleType TEXT NOT NULL DEFAULT 'PERIODIC_TASK'")
-            db.execSQL("ALTER TABLE todos ADD COLUMN status TEXT NOT NULL DEFAULT 'ACTIVE'")
-            db.execSQL("ALTER TABLE todos ADD COLUMN priority TEXT NOT NULL DEFAULT 'NORMAL'")
-            db.execSQL("ALTER TABLE todos ADD COLUMN originalText TEXT")
-            db.execSQL("ALTER TABLE todos ADD COLUMN recurrenceRule TEXT")
-            db.execSQL("ALTER TABLE todos ADD COLUMN reminderRule TEXT")
-            db.execSQL("ALTER TABLE todos ADD COLUMN completionMode TEXT NOT NULL DEFAULT 'CHECK'")
+            addColumnIfMissing(db, "todos", "scheduleType", "ALTER TABLE todos ADD COLUMN scheduleType TEXT NOT NULL DEFAULT 'PERIODIC_TASK'")
+            addColumnIfMissing(db, "todos", "status", "ALTER TABLE todos ADD COLUMN status TEXT NOT NULL DEFAULT 'ACTIVE'")
+            addColumnIfMissing(db, "todos", "priority", "ALTER TABLE todos ADD COLUMN priority TEXT NOT NULL DEFAULT 'NORMAL'")
+            addColumnIfMissing(db, "todos", "originalText", "ALTER TABLE todos ADD COLUMN originalText TEXT")
+            addColumnIfMissing(db, "todos", "recurrenceRule", "ALTER TABLE todos ADD COLUMN recurrenceRule TEXT")
+            addColumnIfMissing(db, "todos", "reminderRule", "ALTER TABLE todos ADD COLUMN reminderRule TEXT")
+            addColumnIfMissing(db, "todos", "completionMode", "ALTER TABLE todos ADD COLUMN completionMode TEXT NOT NULL DEFAULT 'CHECK'")
         }
 
         private fun addSyncColumns(db: SupportSQLiteDatabase, tableName: String) {
-            db.execSQL("ALTER TABLE $tableName ADD COLUMN remoteId TEXT NOT NULL DEFAULT ''")
-            db.execSQL("ALTER TABLE $tableName ADD COLUMN createdAt TEXT NOT NULL DEFAULT ''")
-            db.execSQL("ALTER TABLE $tableName ADD COLUMN updatedAt TEXT NOT NULL DEFAULT ''")
-            db.execSQL("ALTER TABLE $tableName ADD COLUMN deletedAt TEXT")
-            db.execSQL("ALTER TABLE $tableName ADD COLUMN syncDirty INTEGER NOT NULL DEFAULT 0")
+            addColumnIfMissing(db, tableName, "remoteId", "ALTER TABLE $tableName ADD COLUMN remoteId TEXT NOT NULL DEFAULT ''")
+            addColumnIfMissing(db, tableName, "createdAt", "ALTER TABLE $tableName ADD COLUMN createdAt TEXT NOT NULL DEFAULT ''")
+            addColumnIfMissing(db, tableName, "updatedAt", "ALTER TABLE $tableName ADD COLUMN updatedAt TEXT NOT NULL DEFAULT ''")
+            addColumnIfMissing(db, tableName, "deletedAt", "ALTER TABLE $tableName ADD COLUMN deletedAt TEXT")
+            addColumnIfMissing(db, tableName, "syncDirty", "ALTER TABLE $tableName ADD COLUMN syncDirty INTEGER NOT NULL DEFAULT 0")
+        }
+
+        private fun addColumnIfMissing(
+            db: SupportSQLiteDatabase,
+            tableName: String,
+            columnName: String,
+            sql: String,
+        ) {
+            var exists = false
+            db.query("PRAGMA table_info($tableName)").use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(cursor.getColumnIndexOrThrow("name")) == columnName) {
+                        exists = true
+                        break
+                    }
+                }
+            }
+            if (!exists) db.execSQL(sql)
         }
     }
 }

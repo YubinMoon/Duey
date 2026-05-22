@@ -45,6 +45,7 @@ import com.terry.duey.data.syncRecurringSchedules
 import com.terry.duey.model.AppDate
 import com.terry.duey.model.TodoItem
 import com.terry.duey.ui.theme.DueyGlanceColorScheme
+import java.time.Instant
 
 private val TodoIdKey = ActionParameters.Key<Long>("todo_id")
 
@@ -250,7 +251,7 @@ class ToggleTodoActionCallback : ActionCallback {
         parameters: ActionParameters,
     ) {
         val todoId = parameters[TodoIdKey] ?: return
-        AppDatabase.getDatabase(context).todoDao().toggleCompletion(todoId)
+        AppDatabase.getDatabase(context).todoDao().toggleCompletion(todoId, Instant.now().toString())
         TodoWidget().update(context, glanceId)
     }
 }

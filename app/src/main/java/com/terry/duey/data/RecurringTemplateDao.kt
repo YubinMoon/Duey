@@ -23,6 +23,9 @@ interface RecurringTemplateDao {
     @Query("SELECT * FROM recurring_templates WHERE syncDirty = 1")
     suspend fun getDirtyTemplates(): List<RecurringTemplate>
 
+    @Query("SELECT * FROM recurring_templates WHERE remoteId = '' OR createdAt = '' OR updatedAt = ''")
+    suspend fun getTemplatesMissingSyncMetadata(): List<RecurringTemplate>
+
     @Query("SELECT * FROM recurring_templates WHERE remoteId = :remoteId LIMIT 1")
     suspend fun getTemplateByRemoteId(remoteId: String): RecurringTemplate?
 
@@ -31,6 +34,9 @@ interface RecurringTemplateDao {
 
     @Update
     suspend fun updateTemplate(template: RecurringTemplate)
+
+    @Update
+    suspend fun updateTemplates(templates: List<RecurringTemplate>)
 
     @Query("DELETE FROM recurring_templates WHERE id = :id")
     suspend fun deleteTemplate(id: Long)
@@ -41,9 +47,9 @@ interface RecurringTemplateDao {
     @Query("UPDATE recurring_templates SET syncDirty = 0 WHERE remoteId IN (:remoteIds)")
     suspend fun clearDirtyByRemoteIds(remoteIds: List<String>)
 
-    @Query("UPDATE recurring_templates SET lastGeneratedUntil = :lastGeneratedUntil WHERE id = :id")
-    suspend fun updateLastGeneratedUntil(id: Long, lastGeneratedUntil: AppDate)
+    @Query("UPDATE recurring_templates SET lastGeneratedUntil = :lastGeneratedUntil, updatedAt = :updatedAt, syncDirty = 1 WHERE id = :id")
+    suspend fun updateLastGeneratedUntil(id: Long, lastGeneratedUntil: AppDate, updatedAt: String)
 
-    @Query("UPDATE recurring_templates SET categoryId = NULL WHERE categoryId = :categoryId")
-    suspend fun clearCategory(categoryId: Long)
+    @Query("UPDATE recurring_templates SET categoryId = NULL, updatedAt = :updatedAt, syncDirty = 1 WHERE categoryId = :categoryId")
+    suspend fun clearCategory(categoryId: Long, updatedAt: String)
 }

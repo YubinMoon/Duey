@@ -22,6 +22,9 @@ interface CategoryDao {
     @Query("SELECT * FROM categories WHERE syncDirty = 1")
     suspend fun getDirtyCategories(): List<Category>
 
+    @Query("SELECT * FROM categories WHERE remoteId = '' OR createdAt = '' OR updatedAt = ''")
+    suspend fun getCategoriesMissingSyncMetadata(): List<Category>
+
     @Query("SELECT * FROM categories WHERE remoteId = :remoteId LIMIT 1")
     suspend fun getCategoryByRemoteId(remoteId: String): Category?
 

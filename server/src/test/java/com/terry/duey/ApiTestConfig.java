@@ -34,7 +34,19 @@ public class ApiTestConfig {
     public static class FakeScheduleAiProvider implements ScheduleAiProvider {
         private final AtomicReference<ParsedScheduleDraft> nextResponse =
                 new AtomicReference<>(
-                        new ParsedScheduleDraft("시험", "설명", "학교", "2026-05-05", "2026-05-05"));
+                        new ParsedScheduleDraft(
+                                "시험",
+                                "설명",
+                                "학교",
+                                "2026-05-05",
+                                "2026-05-05",
+                                "PERIODIC_TASK",
+                                "ACTIVE",
+                                "NORMAL",
+                                "CHECK",
+                                null,
+                                null,
+                                null));
         private final AtomicReference<RuntimeException> nextFailure = new AtomicReference<>();
         private final AtomicReference<SyncPayload> lastUserData = new AtomicReference<>();
 

@@ -117,6 +117,7 @@ import java.util.Calendar
 import kotlin.math.PI
 import kotlin.math.log10
 import kotlin.math.sin
+import androidx.compose.ui.semantics.testTag as semanticsTestTag
 
 @Composable
 fun NewScheduleScreen(
@@ -383,7 +384,6 @@ private fun NewScheduleContent(
                         },
                         onClick = onRangeClick,
                     )
-
 
                     ScheduleTypeSelectorRow(
                         selectedType = selectedScheduleType,
@@ -652,8 +652,8 @@ private fun VoiceRecordButton(
                         else -> MaterialTheme.colorScheme.surfaceVariant
                     },
                 )
-                .testTag("btn_voice_add_schedule")
                 .semantics {
+                    semanticsTestTag = "btn_voice_add_schedule"
                     if (!isVoiceButtonEnabled) {
                         disabled()
                     }
@@ -1334,6 +1334,8 @@ private fun NewScheduleScreenPreview() {
             categories = listOf(Category(id = 1L, name = "Preview", sortOrder = 0)),
             selectedCategoryId = null,
             onCategorySelected = {},
+            selectedScheduleType = ScheduleType.PERIODIC_TASK,
+            onScheduleTypeSelected = {},
             onCategoryAdded = { _, _ -> },
             startDate = startDate,
             endDate = endDate,
@@ -1353,14 +1355,13 @@ private fun NewScheduleScreenPreview() {
     }
 }
 
-
 @Composable
 private fun ScheduleTypeSelectorRow(selectedType: ScheduleType, onSelected: (ScheduleType) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     BaselineSelectRow(
         label = "일정 유형",
         value = typeLabel(selectedType),
-        icon = null,
+        icon = {},
         onClick = { expanded = true },
     )
     if (expanded) {
@@ -1371,7 +1372,10 @@ private fun ScheduleTypeSelectorRow(selectedType: ScheduleType, onSelected: (Sch
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     ScheduleType.entries.forEach { type ->
-                        TextButton(onClick = { onSelected(type); expanded = false }) {
+                        TextButton(onClick = {
+                            onSelected(type)
+                            expanded = false
+                        }) {
                             Text(typeLabel(type))
                         }
                     }

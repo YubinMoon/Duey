@@ -80,31 +80,19 @@ public class GeminiScheduleAiProvider implements ScheduleAiProvider {
                 Schema.builder()
                         .type(Known.OBJECT)
                         .properties(
-                                Map.of(
-                                        "title",
-                                        stringSchema(),
-                                        "description",
-                                        stringSchema(),
-                                        "category",
-                                        stringSchema(),
-                                        "start_date",
-                                        dateSchema(),
-                                        "end_date",
-                                        dateSchema(),
-                                        "schedule_type",
-                                        scheduleTypeSchema(),
-                                        "status",
-                                        scheduleStatusSchema(),
-                                        "priority",
-                                        prioritySchema(),
-                                        "completion_mode",
-                                        completionModeSchema(),
-                                        "original_text",
-                                        stringSchema(),
-                                        "recurrence_rule",
-                                        stringSchema(),
-                                        "reminder_rule",
-                                        stringSchema()))
+                                Map.ofEntries(
+                                        Map.entry("title", stringSchema()),
+                                        Map.entry("description", stringSchema()),
+                                        Map.entry("category", stringSchema()),
+                                        Map.entry("start_date", dateSchema()),
+                                        Map.entry("end_date", dateSchema()),
+                                        Map.entry("schedule_type", scheduleTypeSchema()),
+                                        Map.entry("status", scheduleStatusSchema()),
+                                        Map.entry("priority", prioritySchema()),
+                                        Map.entry("completion_mode", completionModeSchema()),
+                                        Map.entry("original_text", stringSchema()),
+                                        Map.entry("recurrence_rule", stringSchema()),
+                                        Map.entry("reminder_rule", stringSchema())))
                         .required(List.of("title", "start_date", "end_date"))
                         .propertyOrdering(
                                 List.of(
@@ -139,12 +127,20 @@ public class GeminiScheduleAiProvider implements ScheduleAiProvider {
     }
 
     private Schema enumSchema(List<String> allowedValues) {
-        return Schema.builder().type(Known.STRING).enumValues(allowedValues).build();
+        return Schema.builder().type(Known.STRING).enum_(allowedValues).build();
     }
 
     private Schema scheduleTypeSchema() {
-        return enumSchema(List.of("EVENT", "DEADLINE", "ROUTINE", "CONDITIONAL_ROUTINE",
-                "PERIODIC_TASK", "PROJECT_TASK", "REMINDER", "MAINTENANCE"));
+        return enumSchema(
+                List.of(
+                        "EVENT",
+                        "DEADLINE",
+                        "ROUTINE",
+                        "CONDITIONAL_ROUTINE",
+                        "PERIODIC_TASK",
+                        "PROJECT_TASK",
+                        "REMINDER",
+                        "MAINTENANCE"));
     }
 
     private Schema scheduleStatusSchema() {

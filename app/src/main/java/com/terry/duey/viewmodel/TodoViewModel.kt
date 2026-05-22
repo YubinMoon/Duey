@@ -2,6 +2,7 @@ package com.terry.duey.viewmodel
 
 import android.app.Application
 import android.content.Context
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
@@ -14,14 +15,14 @@ import com.terry.duey.data.normalizedWeeklyDays
 import com.terry.duey.data.syncRecurringTemplate
 import com.terry.duey.model.AppDate
 import com.terry.duey.model.Category
-import com.terry.duey.model.ScheduleType
-import com.terry.duey.model.ScheduleStatus
-import com.terry.duey.model.ReminderRule
-import com.terry.duey.model.RecurrenceRule
-import com.terry.duey.model.Priority
 import com.terry.duey.model.CompletionMode
+import com.terry.duey.model.Priority
+import com.terry.duey.model.RecurrenceRule
 import com.terry.duey.model.RecurrenceTypes
 import com.terry.duey.model.RecurringTemplate
+import com.terry.duey.model.ReminderRule
+import com.terry.duey.model.ScheduleStatus
+import com.terry.duey.model.ScheduleType
 import com.terry.duey.model.TodoItem
 import com.terry.duey.sync.RemoteCategory
 import com.terry.duey.sync.RemoteRecurringTemplate
@@ -39,6 +40,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
+import java.util.UUID
 import com.terry.duey.data.syncRecurringSchedules as syncRecurringSchedulesForDatabase
 
 private data class TodoImportKey(
@@ -73,6 +75,7 @@ private val categoryComparator =
 
 private const val SYNC_PREFS = "duey_sync"
 private const val KEY_LAST_SYNC_CURSOR = "last_sync_cursor"
+private const val SYNC_LOG_TAG = "DueySync"
 
 class TodoViewModel(application: Application) : AndroidViewModel(application) {
     sealed interface VoiceInputUiState {
@@ -123,8 +126,7 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             )
 
     init {
-        syncRecurringSchedules()
-        syncFromServer()
+        runInitialSync()
     }
 
     fun addTodo(item: TodoItem) {
@@ -278,6 +280,13 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                             recurringOccurrenceDate = remote.recurringOccurrenceDate
                                 .takeIf(String::isNotBlank)
                                 ?.let(AppDate::fromStorageString),
+                            scheduleType = ScheduleType.entries.firstOrNull { it.name == remote.scheduleType } ?: ScheduleType.PERIODIC_TASK,
+                            status = ScheduleStatus.entries.firstOrNull { it.name == remote.status } ?: ScheduleStatus.ACTIVE,
+                            priority = Priority.entries.firstOrNull { it.name == remote.priority } ?: Priority.NORMAL,
+                            originalText = remote.originalText.takeIf(String::isNotBlank),
+                            recurrenceRule = remote.recurrenceRule.takeIf(String::isNotBlank)?.let(::RecurrenceRule),
+                            reminderRule = remote.reminderRule.takeIf(String::isNotBlank)?.let(::ReminderRule),
+                            completionMode = CompletionMode.entries.firstOrNull { it.name == remote.completionMode } ?: CompletionMode.CHECK,
                             remoteId = remote.id,
                             createdAt = remote.createdAt,
                             updatedAt = remote.updatedAt,
@@ -295,18 +304,57 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun syncFromServer() {
         viewModelScope.launch {
-            val cursor = syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null)
-            val payload = withContext(Dispatchers.IO) {
-                syncApiClient.getChanges(authSession.accessToken(), cursor).getOrNull()
-            } ?: return@launch
-            importSyncPayload(payload.payload)
-            saveSyncCursor(payload.serverCursor)
+            pullServerChanges()
+        }
+    }
+
+    private fun runInitialSync() {
+        viewModelScope.launch {
+            Log.i(SYNC_LOG_TAG, "Initial sync start")
+            syncRecurringSchedulesForDatabase(database)
+            ensureSyncMetadata()
+            uploadDirtyChanges()
+            pullServerChanges()
+            Log.i(SYNC_LOG_TAG, "Initial sync finished")
+        }
+    }
+
+    private suspend fun pullServerChanges() {
+        val cursor = syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null)
+        Log.i(SYNC_LOG_TAG, "Pull changes start cursor=${cursor.orEmpty()}")
+        val payload = withContext(Dispatchers.IO) {
+            syncApiClient.getChanges(authSession.accessToken(), cursor).getOrNull()
+        } ?: run {
+            Log.w(SYNC_LOG_TAG, "Pull changes failed")
+            return
+        }
+        importSyncPayload(payload.payload)
+        saveSyncCursor(payload.serverCursor)
+        Log.i(SYNC_LOG_TAG, "Pull changes success cursor=${payload.serverCursor} ${payload.payload.summary()}")
+    }
+
+    private suspend fun ensureSyncMetadata() {
+        val categories = categoryDao.getCategoriesMissingSyncMetadata()
+        val templates = recurringTemplateDao.getTemplatesMissingSyncMetadata()
+        val todos = todoDao.getTodosMissingSyncMetadata()
+        if (categories.isEmpty() && templates.isEmpty() && todos.isEmpty()) return
+
+        Log.i(
+            SYNC_LOG_TAG,
+            "Backfill sync metadata categories=${categories.size}, todos=${todos.size}, recurringTemplates=${templates.size}",
+        )
+        database.withTransaction {
+            categoryDao.updateCategories(categories.map { it.withMissingSyncMetadata() })
+            recurringTemplateDao.updateTemplates(templates.map { it.withMissingSyncMetadata() })
+            todoDao.updateTodos(todos.map { it.withMissingSyncMetadata() })
         }
     }
 
     fun fullSync(onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
+            ensureSyncMetadata()
             val payload = dirtySyncPayload()
+            Log.i(SYNC_LOG_TAG, "Full sync start ${payload.summary()}")
             val result = withContext(Dispatchers.IO) {
                 syncApiClient.fullSync(authSession.accessToken(), payload, syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null))
             }
@@ -314,6 +362,10 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                 importSyncPayload(it.payload)
                 clearDirty(payload)
                 saveSyncCursor(it.serverCursor)
+                Log.i(SYNC_LOG_TAG, "Full sync success cursor=${it.serverCursor} ${it.payload.summary()}")
+            } ?: Log.w(SYNC_LOG_TAG, "Full sync failed", result.exceptionOrNull())
+            if (result.isSuccess) {
+                Log.i(SYNC_LOG_TAG, "Full sync finished")
             }
             onComplete(result.isSuccess)
         }
@@ -321,7 +373,11 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun uploadDirtyChanges() {
         val payload = dirtySyncPayload()
-        if (payload.categories.isEmpty() && payload.todos.isEmpty() && payload.recurringTemplates.isEmpty()) return
+        if (payload.isEmpty()) {
+            Log.d(SYNC_LOG_TAG, "Upload skipped: no dirty changes")
+            return
+        }
+        Log.i(SYNC_LOG_TAG, "Upload dirty changes start ${payload.summary()}")
         val result = withContext(Dispatchers.IO) {
             syncApiClient.postChanges(authSession.accessToken(), payload, syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null))
         }
@@ -329,8 +385,11 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             result.getOrNull()?.let {
                 importSyncPayload(it.payload)
                 saveSyncCursor(it.serverCursor)
+                Log.i(SYNC_LOG_TAG, "Upload dirty changes success cursor=${it.serverCursor} ${it.payload.summary()}")
             }
             clearDirty(payload)
+        } else {
+            Log.w(SYNC_LOG_TAG, "Upload dirty changes failed", result.exceptionOrNull())
         }
     }
 
@@ -365,6 +424,7 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
     private fun saveSyncCursor(serverCursor: String) {
         if (serverCursor.isNotBlank()) {
             syncPreferences.edit().putString(KEY_LAST_SYNC_CURSOR, serverCursor).apply()
+            Log.d(SYNC_LOG_TAG, "Saved sync cursor=$serverCursor")
         }
     }
 
@@ -395,10 +455,7 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleTodoCompletion(id: Long) {
         viewModelScope.launch {
-            todoDao.toggleCompletion(id)
-            todos.value.firstOrNull { it.id == id }?.let { todo ->
-                todoDao.updateTodo(todo.copy(isCompleted = !todo.isCompleted).withUpdatedSyncMetadata())
-            }
+            todoDao.toggleCompletion(id, nowIso())
             uploadDirtyChanges()
         }
     }
@@ -413,6 +470,8 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
     fun syncRecurringSchedules() {
         viewModelScope.launch {
             syncRecurringSchedulesForDatabase(database)
+            ensureSyncMetadata()
+            uploadDirtyChanges()
         }
     }
 
@@ -429,10 +488,11 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteRecurringTemplate(templateId: Long) {
         viewModelScope.launch {
+            val now = nowIso()
             database.withTransaction {
-                todoDao.detachCompletedTodosByTemplateId(templateId)
-                todoDao.deleteIncompleteTodosByTemplateId(templateId)
-                recurringTemplateDao.markDeleted(templateId, nowIso())
+                todoDao.detachCompletedTodosByTemplateId(templateId, now)
+                todoDao.markIncompleteTodosDeletedByTemplateId(templateId, now)
+                recurringTemplateDao.markDeleted(templateId, now)
             }
             uploadDirtyChanges()
         }
@@ -479,10 +539,11 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
         if (categories.value.none { it.id == categoryId }) return
 
         viewModelScope.launch {
+            val now = nowIso()
             database.withTransaction {
-                todoDao.clearCategory(categoryId)
-                recurringTemplateDao.clearCategory(categoryId)
-                categoryDao.markDeleted(categoryId, nowIso())
+                todoDao.clearCategory(categoryId, now)
+                recurringTemplateDao.clearCategory(categoryId, now)
+                categoryDao.markDeleted(categoryId, now)
             }
             uploadDirtyChanges()
         }
@@ -532,8 +593,8 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                                     put("priority", todo.priority.name)
                                     put("completionMode", todo.completionMode.name)
                                     if (!todo.originalText.isNullOrBlank()) put("originalText", todo.originalText)
-                                    if (!todo.recurrenceRule?.expression.isNullOrBlank()) put("recurrenceRule", todo.recurrenceRule?.expression)
-                                    if (!todo.reminderRule?.expression.isNullOrBlank()) put("reminderRule", todo.reminderRule?.expression)
+                                    todo.recurrenceRule?.expression?.takeIf(String::isNotBlank)?.let { put("recurrenceRule", it) }
+                                    todo.reminderRule?.expression?.takeIf(String::isNotBlank)?.let { put("reminderRule", it) }
                                     if (todo.recurringTemplateId != null) {
                                         put("recurringTemplateId", todo.recurringTemplateId)
                                     }
@@ -702,6 +763,16 @@ private fun TodoItem.withUpdatedSyncMetadata(): TodoItem = copy(
     syncDirty = true,
 )
 
+private fun TodoItem.withMissingSyncMetadata(): TodoItem {
+    val now = nowIso()
+    return copy(
+        remoteId = remoteId.ifBlank { UUID.randomUUID().toString() },
+        createdAt = createdAt.ifBlank { now },
+        updatedAt = updatedAt.ifBlank { now },
+        syncDirty = true,
+    )
+}
+
 private fun RecurringTemplate.normalized(): RecurringTemplate {
     val cleanType = when (repeatType) {
         RecurrenceTypes.WEEKLY -> RecurrenceTypes.WEEKLY
@@ -737,6 +808,16 @@ private fun Category.withUpdatedSyncMetadata(): Category = copy(
     syncDirty = true,
 )
 
+private fun Category.withMissingSyncMetadata(): Category {
+    val now = nowIso()
+    return copy(
+        remoteId = remoteId.ifBlank { UUID.randomUUID().toString() },
+        createdAt = createdAt.ifBlank { now },
+        updatedAt = updatedAt.ifBlank { now },
+        syncDirty = true,
+    )
+}
+
 private fun RecurringTemplate.withSyncMetadata(): RecurringTemplate {
     val now = nowIso()
     return copy(
@@ -750,6 +831,16 @@ private fun RecurringTemplate.withUpdatedSyncMetadata(): RecurringTemplate = cop
     updatedAt = nowIso(),
     syncDirty = true,
 )
+
+private fun RecurringTemplate.withMissingSyncMetadata(): RecurringTemplate {
+    val now = nowIso()
+    return copy(
+        remoteId = remoteId.ifBlank { UUID.randomUUID().toString() },
+        createdAt = createdAt.ifBlank { now },
+        updatedAt = updatedAt.ifBlank { now },
+        syncDirty = true,
+    )
+}
 
 private fun Category.toRemoteCategory(): RemoteCategory = RemoteCategory(
     id = remoteId,
@@ -773,6 +864,13 @@ private fun TodoItem.toRemoteTodo(
     completed = isCompleted,
     recurringTemplateId = recurringTemplateId?.let { templateRemoteIdsByLocalId[it] }.orEmpty(),
     recurringOccurrenceDate = recurringOccurrenceDate?.toStorageString().orEmpty(),
+    scheduleType = scheduleType.name,
+    status = status.name,
+    priority = priority.name,
+    originalText = originalText.orEmpty(),
+    recurrenceRule = recurrenceRule?.expression.orEmpty(),
+    reminderRule = reminderRule?.expression.orEmpty(),
+    completionMode = completionMode.name,
     createdAt = createdAt,
     updatedAt = updatedAt,
     deletedAt = deletedAt.orEmpty(),
@@ -796,6 +894,10 @@ private fun RecurringTemplate.toRemoteRecurringTemplate(
     updatedAt = updatedAt,
     deletedAt = deletedAt.orEmpty(),
 )
+
+private fun SyncPayload.isEmpty(): Boolean = categories.isEmpty() && todos.isEmpty() && recurringTemplates.isEmpty()
+
+private fun SyncPayload.summary(): String = "categories=${categories.size}, todos=${todos.size}, recurringTemplates=${recurringTemplates.size}"
 
 private fun nowIso(): String = Instant.now().toString()
 

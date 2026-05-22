@@ -1,5 +1,6 @@
 package com.terry.duey.sync
 
+import android.util.Log
 import com.terry.duey.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
@@ -39,6 +40,13 @@ data class RemoteTodo(
     val completed: Boolean,
     val recurringTemplateId: String,
     val recurringOccurrenceDate: String,
+    val scheduleType: String,
+    val status: String,
+    val priority: String,
+    val originalText: String,
+    val recurrenceRule: String,
+    val reminderRule: String,
+    val completionMode: String,
     val createdAt: String,
     val updatedAt: String,
     val deletedAt: String,
@@ -67,6 +75,7 @@ class SyncApiClient {
             ?.takeIf(String::isNotBlank)
             ?.let { "?since=${URLEncoder.encode(it, StandardCharsets.UTF_8.name())}" }
             .orEmpty()
+        Log.d(TAG, "GET /api/sync/v1/changes start since=${since.orEmpty()}")
         val connection =
             (URL("${BuildConfig.SERVER_BASE_URL.trimEnd('/')}/api/sync/v1/changes$sinceQuery").openConnection() as HttpURLConnection)
                 .apply {
@@ -78,13 +87,17 @@ class SyncApiClient {
                     readTimeout = 15_000
                 }
         val responseText = if (connection.responseCode in 200..299) {
+            Log.d(TAG, "GET /api/sync/v1/changes success status=${connection.responseCode}")
             BufferedReader(connection.inputStream.reader()).use { it.readText() }
         } else {
             val errorText = connection.errorStream?.reader()?.use { it.readText() }.orEmpty()
-            throw IllegalStateException(errorText.ifBlank { "동기화에 실패했습니다." })
+            Log.w(TAG, "GET /api/sync/v1/changes failed status=${connection.responseCode}")
+            throw IllegalStateException(errorText.ifBlank { "Sync failed." })
         }
-        JSONObject(responseText).toSyncResponse()
-    }
+        JSONObject(responseText).toSyncResponse().also { response ->
+            Log.d(TAG, "GET /api/sync/v1/changes parsed cursor=${response.serverCursor} ${response.payload.summary()}")
+        }
+    }.onFailure { Log.w(TAG, "GET /api/sync/v1/changes error", it) }
 
     fun postChanges(accessToken: String?, payload: SyncPayload, baseCursor: String? = null): Result<SyncResponse> = postSync(accessToken, "changes", payload, baseCursor)
 
@@ -96,6 +109,7 @@ class SyncApiClient {
         payload: SyncPayload,
         baseCursor: String?,
     ): Result<SyncResponse> = runCatching {
+        Log.d(TAG, "POST /api/sync/v1/$path start baseCursor=${baseCursor.orEmpty()} ${payload.summary()}")
         val body = payload.toRequestJson(baseCursor).toString().toByteArray(StandardCharsets.UTF_8)
         val connection =
             (URL("${BuildConfig.SERVER_BASE_URL.trimEnd('/')}/api/sync/v1/$path").openConnection() as HttpURLConnection)
@@ -111,13 +125,17 @@ class SyncApiClient {
                 }
         connection.outputStream.use { it.write(body) }
         val responseText = if (connection.responseCode in 200..299) {
+            Log.d(TAG, "POST /api/sync/v1/$path success status=${connection.responseCode}")
             BufferedReader(connection.inputStream.reader()).use { it.readText() }
         } else {
             val errorText = connection.errorStream?.reader()?.use { it.readText() }.orEmpty()
-            throw IllegalStateException(errorText.ifBlank { "?숆린?붿뿉 ?ㅽ뙣?덉뒿?덈떎." })
+            Log.w(TAG, "POST /api/sync/v1/$path failed status=${connection.responseCode}")
+            throw IllegalStateException(errorText.ifBlank { "Sync upload failed." })
         }
-        JSONObject(responseText).toSyncResponse()
-    }
+        JSONObject(responseText).toSyncResponse().also { response ->
+            Log.d(TAG, "POST /api/sync/v1/$path parsed cursor=${response.serverCursor} ${response.payload.summary()}")
+        }
+    }.onFailure { Log.w(TAG, "POST /api/sync/v1/$path error", it) }
 
     private fun JSONObject.toSyncResponse(): SyncResponse = SyncResponse(
         serverCursor = optString("serverCursor"),
@@ -146,6 +164,13 @@ class SyncApiClient {
                 completed = json.optBoolean("completed"),
                 recurringTemplateId = json.optString("recurringTemplateId"),
                 recurringOccurrenceDate = json.optString("recurringOccurrenceDate"),
+                scheduleType = json.optString("scheduleType", "PERIODIC_TASK"),
+                status = json.optString("status", "ACTIVE"),
+                priority = json.optString("priority", "NORMAL"),
+                originalText = json.optString("originalText"),
+                recurrenceRule = json.optString("recurrenceRule"),
+                reminderRule = json.optString("reminderRule"),
+                completionMode = json.optString("completionMode", "CHECK"),
                 createdAt = json.optString("createdAt"),
                 updatedAt = json.optString("updatedAt"),
                 deletedAt = json.optString("deletedAt"),
@@ -199,6 +224,13 @@ class SyncApiClient {
         put("completed", completed)
         put("recurringTemplateId", recurringTemplateId)
         put("recurringOccurrenceDate", recurringOccurrenceDate)
+        put("scheduleType", scheduleType)
+        put("status", status)
+        put("priority", priority)
+        put("originalText", originalText)
+        put("recurrenceRule", recurrenceRule)
+        put("reminderRule", reminderRule)
+        put("completionMode", completionMode)
         put("createdAt", createdAt)
         put("updatedAt", updatedAt)
         put("deletedAt", deletedAt)
@@ -224,4 +256,10 @@ class SyncApiClient {
     private fun JSONArray?.orEmpty(): JSONArray = this ?: JSONArray()
 
     private fun <T> JSONArray.mapObjects(transform: (JSONObject) -> T): List<T> = (0 until length()).map { index -> transform(getJSONObject(index)) }
+
+    private fun SyncPayload.summary(): String = "categories=${categories.size}, todos=${todos.size}, recurringTemplates=${recurringTemplates.size}"
+
+    private companion object {
+        const val TAG = "DueySyncApi"
+    }
 }

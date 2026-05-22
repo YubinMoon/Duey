@@ -1,7 +1,8 @@
 package com.terry.duey.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -37,10 +38,10 @@ class TodoUiTest {
     }
 
     @Test
-    fun newSchedule_voiceButtonIsDisabledWhenLoggedOut() {
+    fun newSchedule_voiceButtonIsEnabledWithDebugAuth() {
         composeTestRule.onNodeWithTag("tab_new").performClick()
 
-        composeTestRule.onNodeWithTag("btn_voice_add_schedule").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("btn_voice_add_schedule").assertIsEnabled()
     }
 
     @Test
@@ -59,7 +60,18 @@ class TodoUiTest {
         addTodo(testTitle)
         composeTestRule.onNodeWithTag("todo_checkbox_$testTitle").performClick()
 
-        composeTestRule.onNodeWithText("완료").assertIsDisplayed()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching {
+                composeTestRule
+                    .onNodeWithTag("todo_status_$testTitle", useUnmergedTree = true)
+                    .assertTextContains("완료")
+                true
+            }.getOrDefault(false)
+        }
+        composeTestRule
+            .onNodeWithTag("todo_status_$testTitle", useUnmergedTree = true)
+            .assertTextContains("완료")
+            .assertIsDisplayed()
     }
 
     private fun addTodo(title: String) {

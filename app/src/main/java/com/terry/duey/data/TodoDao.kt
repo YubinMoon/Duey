@@ -19,6 +19,9 @@ interface TodoDao {
     @Query("SELECT * FROM todos WHERE syncDirty = 1")
     suspend fun getDirtyTodos(): List<TodoItem>
 
+    @Query("SELECT * FROM todos WHERE remoteId = '' OR createdAt = '' OR updatedAt = ''")
+    suspend fun getTodosMissingSyncMetadata(): List<TodoItem>
+
     @Query("SELECT * FROM todos WHERE remoteId = :remoteId LIMIT 1")
     suspend fun getTodoByRemoteId(remoteId: String): TodoItem?
 
@@ -30,6 +33,9 @@ interface TodoDao {
 
     @Update
     suspend fun updateTodo(todo: TodoItem)
+
+    @Update
+    suspend fun updateTodos(todos: List<TodoItem>)
 
     @Query("DELETE FROM todos WHERE id = :id")
     suspend fun deleteTodo(id: Long)
@@ -46,15 +52,15 @@ interface TodoDao {
     @Query("UPDATE todos SET syncDirty = 0 WHERE remoteId IN (:remoteIds)")
     suspend fun clearDirtyByRemoteIds(remoteIds: List<String>)
 
-    @Query("DELETE FROM todos WHERE recurringTemplateId = :templateId AND isCompleted = 0")
-    suspend fun deleteIncompleteTodosByTemplateId(templateId: Long)
+    @Query("UPDATE todos SET deletedAt = :deletedAt, updatedAt = :deletedAt, syncDirty = 1 WHERE recurringTemplateId = :templateId AND isCompleted = 0")
+    suspend fun markIncompleteTodosDeletedByTemplateId(templateId: Long, deletedAt: String)
 
-    @Query("UPDATE todos SET recurringTemplateId = NULL, recurringOccurrenceDate = NULL WHERE recurringTemplateId = :templateId AND isCompleted = 1")
-    suspend fun detachCompletedTodosByTemplateId(templateId: Long)
+    @Query("UPDATE todos SET recurringTemplateId = NULL, recurringOccurrenceDate = NULL, updatedAt = :updatedAt, syncDirty = 1 WHERE recurringTemplateId = :templateId AND isCompleted = 1")
+    suspend fun detachCompletedTodosByTemplateId(templateId: Long, updatedAt: String)
 
-    @Query("UPDATE todos SET isCompleted = NOT isCompleted WHERE id = :id")
-    suspend fun toggleCompletion(id: Long)
+    @Query("UPDATE todos SET isCompleted = NOT isCompleted, updatedAt = :updatedAt, syncDirty = 1 WHERE id = :id")
+    suspend fun toggleCompletion(id: Long, updatedAt: String)
 
-    @Query("UPDATE todos SET categoryId = NULL WHERE categoryId = :categoryId")
-    suspend fun clearCategory(categoryId: Long)
+    @Query("UPDATE todos SET categoryId = NULL, updatedAt = :updatedAt, syncDirty = 1 WHERE categoryId = :categoryId")
+    suspend fun clearCategory(categoryId: Long, updatedAt: String)
 }

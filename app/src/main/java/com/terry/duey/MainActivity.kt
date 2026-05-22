@@ -51,6 +51,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.terry.duey.model.ScheduleType
 import com.terry.duey.ui.HomeworkScreen
 import com.terry.duey.ui.MoreScreen
 import com.terry.duey.ui.NewScheduleScreen
@@ -58,7 +59,6 @@ import com.terry.duey.ui.ScheduleScreen
 import com.terry.duey.ui.theme.MyTodoTheme
 import com.terry.duey.update.StageUpdateManager
 import com.terry.duey.viewmodel.TodoViewModel
-import com.terry.duey.model.ScheduleType
 
 class MainActivity : ComponentActivity() {
     private val stageUpdateManager = StageUpdateManager()

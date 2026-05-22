@@ -95,6 +95,13 @@ class SyncApiTest {
                                               "startDate": "2026-05-05",
                                               "endDate": "2026-05-06",
                                               "completed": false,
+                                              "scheduleType": "ROUTINE",
+                                              "status": "ACTIVE",
+                                              "priority": "HIGH",
+                                              "originalText": "homework every day",
+                                              "recurrenceRule": "RRULE:FREQ=DAILY",
+                                              "reminderRule": "P1D",
+                                              "completionMode": "CHECK",
                                               "createdAt": "2026-05-05T00:00:00Z",
                                               "updatedAt": "2026-05-05T00:00:00Z"
                                             }
@@ -106,12 +113,17 @@ class SyncApiTest {
                 .andExpect(jsonPath("$.serverCursor").isString())
                 .andExpect(jsonPath("$.baseCursor").value("2026-05-05T00:00:00Z"))
                 .andExpect(jsonPath("$.categories[0].name").value("school"))
-                .andExpect(jsonPath("$.todos[0].title").value("homework"));
+                .andExpect(jsonPath("$.todos[0].title").value("homework"))
+                .andExpect(jsonPath("$.todos[0].scheduleType").value("ROUTINE"))
+                .andExpect(jsonPath("$.todos[0].priority").value("HIGH"))
+                .andExpect(jsonPath("$.todos[0].recurrenceRule").value("RRULE:FREQ=DAILY"));
 
         mockMvc.perform(get("/api/sync/v1/changes").header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.categories[0].id").value("category-1"))
-                .andExpect(jsonPath("$.todos[0].id").value("todo-1"));
+                .andExpect(jsonPath("$.todos[0].id").value("todo-1"))
+                .andExpect(jsonPath("$.todos[0].scheduleType").value("ROUTINE"))
+                .andExpect(jsonPath("$.todos[0].priority").value("HIGH"));
     }
 
     @Test
