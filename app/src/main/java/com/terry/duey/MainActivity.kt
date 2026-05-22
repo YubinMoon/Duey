@@ -37,6 +37,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -57,6 +58,7 @@ import com.terry.duey.ui.ScheduleScreen
 import com.terry.duey.ui.theme.MyTodoTheme
 import com.terry.duey.update.StageUpdateManager
 import com.terry.duey.viewmodel.TodoViewModel
+import com.terry.duey.model.ScheduleType
 
 class MainActivity : ComponentActivity() {
     private val stageUpdateManager = StageUpdateManager()
@@ -80,6 +82,7 @@ fun MainScreen() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var selectedTab by remember { mutableIntStateOf(0) }
+    var pendingScheduleType by remember { mutableStateOf(ScheduleType.PERIODIC_TASK) }
     var lastBackPressedAt by remember { mutableLongStateOf(0L) }
 
     BackHandler {
@@ -234,10 +237,32 @@ fun MainScreen() {
                 .consumeWindowInsets(innerPadding),
         ) {
             when (selectedTab) {
-                0 -> HomeworkScreen(viewModel)
-                1 -> ScheduleScreen(viewModel)
-                2 -> NewScheduleScreen(viewModel, onSaved = { selectedTab = 0 })
-                3 -> MoreScreen(viewModel)
+                0 -> HomeworkScreen(
+                    viewModel = viewModel,
+                    onCreateSchedule = { type ->
+                        pendingScheduleType = type
+                        selectedTab = 2
+                    },
+                )
+                1 -> ScheduleScreen(
+                    viewModel = viewModel,
+                    onCreateSchedule = { type ->
+                        pendingScheduleType = type
+                        selectedTab = 2
+                    },
+                )
+                2 -> NewScheduleScreen(
+                    viewModel = viewModel,
+                    initialScheduleType = pendingScheduleType,
+                    onSaved = { selectedTab = 0 },
+                )
+                3 -> MoreScreen(
+                    viewModel = viewModel,
+                    onCreateSchedule = { type ->
+                        pendingScheduleType = type
+                        selectedTab = 2
+                    },
+                )
             }
         }
     }

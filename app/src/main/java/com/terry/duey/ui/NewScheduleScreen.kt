@@ -104,6 +104,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.terry.duey.BuildConfig
 import com.terry.duey.model.AppDate
 import com.terry.duey.model.Category
+import com.terry.duey.model.ScheduleType
 import com.terry.duey.model.TodoItem
 import com.terry.duey.ui.theme.MyTodoTheme
 import com.terry.duey.ui.theme.SaturdayBlue
@@ -118,10 +119,19 @@ import kotlin.math.log10
 import kotlin.math.sin
 
 @Composable
-fun NewScheduleScreen(viewModel: TodoViewModel, onSaved: () -> Unit = {}) {
+fun NewScheduleScreen(
+    viewModel: TodoViewModel,
+    initialScheduleType: ScheduleType = ScheduleType.PERIODIC_TASK,
+    onSaved: () -> Unit = {},
+) {
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var categoryId by remember { mutableStateOf<Long?>(null) }
+    var scheduleType by remember { mutableStateOf(initialScheduleType) }
+
+    LaunchedEffect(initialScheduleType) {
+        scheduleType = initialScheduleType
+    }
 
     var startDate by remember { mutableStateOf(AppDate.today()) }
     var endDate by remember { mutableStateOf(AppDate.today()) }
@@ -166,6 +176,7 @@ fun NewScheduleScreen(viewModel: TodoViewModel, onSaved: () -> Unit = {}) {
             categoryId = viewModel.categoryIdForName(draft.category)
             startDate = draft.startDate
             endDate = draft.endDate
+            scheduleType = draft.scheduleType
         }
     }
 
@@ -189,7 +200,9 @@ fun NewScheduleScreen(viewModel: TodoViewModel, onSaved: () -> Unit = {}) {
         onDescriptionChange = { description = it },
         categories = categories,
         selectedCategoryId = categoryId,
+        selectedScheduleType = scheduleType,
         onCategorySelected = { categoryId = it },
+        onScheduleTypeSelected = { scheduleType = it },
         onCategoryAdded = viewModel::addCategory,
         startDate = startDate,
         endDate = endDate,
@@ -205,6 +218,16 @@ fun NewScheduleScreen(viewModel: TodoViewModel, onSaved: () -> Unit = {}) {
                     title = title.trim(),
                     description = description.trim(),
                     categoryId = categoryId,
+                    scheduleType = scheduleType,
+                    status = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.status
+                        ?: com.terry.duey.model.ScheduleStatus.ACTIVE,
+                    priority = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.priority
+                        ?: com.terry.duey.model.Priority.NORMAL,
+                    completionMode = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.completionMode
+                        ?: com.terry.duey.model.CompletionMode.CHECK,
+                    originalText = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.originalText,
+                    recurrenceRule = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.recurrenceRule,
+                    reminderRule = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.reminderRule,
                     startDate = startDate,
                     endDate = endDate,
                 ),
@@ -279,6 +302,8 @@ private fun NewScheduleContent(
     categories: List<com.terry.duey.model.Category>,
     selectedCategoryId: Long?,
     onCategorySelected: (Long?) -> Unit,
+    selectedScheduleType: ScheduleType,
+    onScheduleTypeSelected: (ScheduleType) -> Unit,
     onCategoryAdded: (String, (com.terry.duey.model.Category) -> Unit) -> Unit,
     startDate: AppDate,
     endDate: AppDate,
@@ -357,6 +382,12 @@ private fun NewScheduleContent(
                             )
                         },
                         onClick = onRangeClick,
+                    )
+
+
+                    ScheduleTypeSelectorRow(
+                        selectedType = selectedScheduleType,
+                        onSelected = onScheduleTypeSelected,
                     )
 
                     CategorySelectorRow(
@@ -1318,6 +1349,34 @@ private fun NewScheduleScreenPreview() {
             onVoiceStart = { false },
             onVoiceSubmit = {},
             onVoiceCancel = {},
+        )
+    }
+}
+
+
+@Composable
+private fun ScheduleTypeSelectorRow(selectedType: ScheduleType, onSelected: (ScheduleType) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    BaselineSelectRow(
+        label = "일정 유형",
+        value = typeLabel(selectedType),
+        icon = null,
+        onClick = { expanded = true },
+    )
+    if (expanded) {
+        AlertDialog(
+            onDismissRequest = { expanded = false },
+            confirmButton = {},
+            title = { Text("일정 유형 선택") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    ScheduleType.entries.forEach { type ->
+                        TextButton(onClick = { onSelected(type); expanded = false }) {
+                            Text(typeLabel(type))
+                        }
+                    }
+                }
+            },
         )
     }
 }

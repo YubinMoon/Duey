@@ -92,6 +92,13 @@ data class TodoItem(
     val categoryId: Long? = null,
     val recurringTemplateId: Long? = null,
     val recurringOccurrenceDate: AppDate? = null,
+    val scheduleType: ScheduleType = ScheduleType.PERIODIC_TASK,
+    val status: ScheduleStatus = ScheduleStatus.ACTIVE,
+    val priority: Priority = Priority.NORMAL,
+    val originalText: String? = null,
+    val recurrenceRule: RecurrenceRule? = null,
+    val reminderRule: ReminderRule? = null,
+    val completionMode: CompletionMode = CompletionMode.CHECK,
 )
 
 @Entity(

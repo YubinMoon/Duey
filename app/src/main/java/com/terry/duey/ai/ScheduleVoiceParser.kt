@@ -2,6 +2,12 @@ package com.terry.duey.ai
 
 import com.terry.duey.BuildConfig
 import com.terry.duey.model.AppDate
+import com.terry.duey.model.CompletionMode
+import com.terry.duey.model.Priority
+import com.terry.duey.model.RecurrenceRule
+import com.terry.duey.model.ReminderRule
+import com.terry.duey.model.ScheduleStatus
+import com.terry.duey.model.ScheduleType
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.OutputStreamWriter
@@ -17,6 +23,13 @@ data class ParsedScheduleDraft(
     val category: String,
     val startDate: AppDate,
     val endDate: AppDate,
+    val scheduleType: ScheduleType,
+    val status: ScheduleStatus,
+    val priority: Priority,
+    val completionMode: CompletionMode,
+    val originalText: String?,
+    val recurrenceRule: RecurrenceRule?,
+    val reminderRule: ReminderRule?,
 )
 
 class ScheduleVoiceParser {
@@ -71,19 +84,56 @@ class ScheduleVoiceParser {
             require(title.isNotBlank()) { "Title could not be parsed." }
 
             val today = AppDate.today()
-            val start = parseDateOrToday(json.optString("startDate"), today)
-            val endCandidate = parseDateOrToday(json.optString("endDate"), start)
-            val end = if (endCandidate < start) start else endCandidate
-
+            val start = parseDateOrToday(
+                json.optString("startDate", json.optString("start_date", "")),
+                today,
+            )
             ParsedScheduleDraft(
                 title = title,
                 description = json.optString("description", "").trim(),
                 category = json.optString("category", "").trim(),
                 startDate = start,
-                endDate = end,
+                endDate = parseDateOrToday(
+                    json.optString("endDate", json.optString("end_date", "")),
+                    start,
+                ).let { if (it < start) start else it },
+                scheduleType = parseScheduleType(
+                    json.optString("scheduleType", json.optString("schedule_type", "")),
+                ),
+                status = parseScheduleStatus(
+                    json.optString("status", json.optString("schedule_status", "")),
+                ),
+                priority = parsePriority(json.optString("priority")),
+                completionMode = parseCompletionMode(
+                    json.optString("completionMode", json.optString("completion_mode", "")),
+                ),
+                originalText = json.optString("originalText", json.optString("original_text", "")).trim()
+                    .ifBlank { null },
+                recurrenceRule = json.optString(
+                    "recurrenceRule",
+                    json.optString("recurrence_rule", ""),
+                ).trim().ifBlank { null }?.let(::RecurrenceRule),
+                reminderRule = json.optString("reminderRule", json.optString("reminder_rule", ""))
+                    .trim().ifBlank { null }?.let(::ReminderRule),
             )
         }
     }
+
+    private fun parseScheduleType(raw: String): ScheduleType = runCatching {
+        ScheduleType.valueOf(raw.trim().uppercase())
+    }.getOrDefault(ScheduleType.PERIODIC_TASK)
+
+    private fun parseScheduleStatus(raw: String): ScheduleStatus = runCatching {
+        ScheduleStatus.valueOf(raw.trim().uppercase())
+    }.getOrDefault(ScheduleStatus.ACTIVE)
+
+    private fun parsePriority(raw: String): Priority = runCatching {
+        Priority.valueOf(raw.trim().uppercase())
+    }.getOrDefault(Priority.NORMAL)
+
+    private fun parseCompletionMode(raw: String): CompletionMode = runCatching {
+        CompletionMode.valueOf(raw.trim().uppercase())
+    }.getOrDefault(CompletionMode.CHECK)
 
     private fun parseDateOrToday(raw: String, fallback: AppDate): AppDate = runCatching {
         val parsed = LocalDate.parse(raw.trim(), DateTimeFormatter.ISO_LOCAL_DATE)
