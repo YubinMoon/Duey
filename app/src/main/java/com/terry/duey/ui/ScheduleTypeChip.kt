@@ -34,4 +34,5 @@ fun typeLabel(type: ScheduleType): String = when (type) {
     ScheduleType.PROJECT_TASK -> "프로젝트"
     ScheduleType.REMINDER -> "리마인더"
     ScheduleType.MAINTENANCE -> "유지보수"
+    ScheduleType.OPEN_ENDED_TASK -> "상시 오늘할일"
 }

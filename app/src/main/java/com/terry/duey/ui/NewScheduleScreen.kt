@@ -104,6 +104,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.terry.duey.BuildConfig
 import com.terry.duey.model.AppDate
 import com.terry.duey.model.Category
+import com.terry.duey.model.DisplayPolicy
 import com.terry.duey.model.ScheduleType
 import com.terry.duey.model.TodoItem
 import com.terry.duey.ui.theme.MyTodoTheme
@@ -220,6 +221,11 @@ fun NewScheduleScreen(
                     description = description.trim(),
                     categoryId = categoryId,
                     scheduleType = scheduleType,
+                    displayPolicy = if (scheduleType == ScheduleType.OPEN_ENDED_TASK) {
+                        DisplayPolicy.TODAY_ONLY_UNTIL_COMPLETE
+                    } else {
+                        DisplayPolicy.RANGE_ON_CALENDAR
+                    },
                     status = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.status
                         ?: com.terry.duey.model.ScheduleStatus.ACTIVE,
                     priority = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.priority

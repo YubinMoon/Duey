@@ -41,6 +41,7 @@ data class RemoteTodo(
     val recurringTemplateId: String,
     val recurringOccurrenceDate: String,
     val scheduleType: String,
+    val displayPolicy: String,
     val status: String,
     val priority: String,
     val originalText: String,
@@ -165,6 +166,7 @@ class SyncApiClient {
                 recurringTemplateId = json.optString("recurringTemplateId"),
                 recurringOccurrenceDate = json.optString("recurringOccurrenceDate"),
                 scheduleType = json.optString("scheduleType", "PERIODIC_TASK"),
+                displayPolicy = json.optString("displayPolicy", "RANGE_ON_CALENDAR"),
                 status = json.optString("status", "ACTIVE"),
                 priority = json.optString("priority", "NORMAL"),
                 originalText = json.optString("originalText"),
@@ -225,6 +227,7 @@ class SyncApiClient {
         put("recurringTemplateId", recurringTemplateId)
         put("recurringOccurrenceDate", recurringOccurrenceDate)
         put("scheduleType", scheduleType)
+        put("displayPolicy", displayPolicy)
         put("status", status)
         put("priority", priority)
         put("originalText", originalText)

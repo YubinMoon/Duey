@@ -31,6 +31,7 @@ public record SyncPayload(
             String recurringTemplateId,
             String recurringOccurrenceDate,
             String scheduleType,
+            String displayPolicy,
             String status,
             String priority,
             String originalText,
