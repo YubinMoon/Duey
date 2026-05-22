@@ -38,10 +38,21 @@ abstract class AppDatabase : RoomDatabase() {
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
+                addScheduleMetadataColumns(db)
                 addSyncColumns(db, "todos")
                 addSyncColumns(db, "categories")
                 addSyncColumns(db, "recurring_templates")
             }
+        }
+
+        private fun addScheduleMetadataColumns(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE todos ADD COLUMN scheduleType TEXT NOT NULL DEFAULT 'PERIODIC_TASK'")
+            db.execSQL("ALTER TABLE todos ADD COLUMN status TEXT NOT NULL DEFAULT 'ACTIVE'")
+            db.execSQL("ALTER TABLE todos ADD COLUMN priority TEXT NOT NULL DEFAULT 'NORMAL'")
+            db.execSQL("ALTER TABLE todos ADD COLUMN originalText TEXT")
+            db.execSQL("ALTER TABLE todos ADD COLUMN recurrenceRule TEXT")
+            db.execSQL("ALTER TABLE todos ADD COLUMN reminderRule TEXT")
+            db.execSQL("ALTER TABLE todos ADD COLUMN completionMode TEXT NOT NULL DEFAULT 'CHECK'")
         }
 
         private fun addSyncColumns(db: SupportSQLiteDatabase, tableName: String) {

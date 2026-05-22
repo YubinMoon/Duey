@@ -14,6 +14,12 @@ import com.terry.duey.data.normalizedWeeklyDays
 import com.terry.duey.data.syncRecurringTemplate
 import com.terry.duey.model.AppDate
 import com.terry.duey.model.Category
+import com.terry.duey.model.ScheduleType
+import com.terry.duey.model.ScheduleStatus
+import com.terry.duey.model.ReminderRule
+import com.terry.duey.model.RecurrenceRule
+import com.terry.duey.model.Priority
+import com.terry.duey.model.CompletionMode
 import com.terry.duey.model.RecurrenceTypes
 import com.terry.duey.model.RecurringTemplate
 import com.terry.duey.model.TodoItem
@@ -521,6 +527,13 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                                     put("startDate", todo.startDate.toStorageString())
                                     put("endDate", todo.endDate.toStorageString())
                                     put("isCompleted", todo.isCompleted)
+                                    put("scheduleType", todo.scheduleType.name)
+                                    put("status", todo.status.name)
+                                    put("priority", todo.priority.name)
+                                    put("completionMode", todo.completionMode.name)
+                                    if (!todo.originalText.isNullOrBlank()) put("originalText", todo.originalText)
+                                    if (!todo.recurrenceRule?.expression.isNullOrBlank()) put("recurrenceRule", todo.recurrenceRule?.expression)
+                                    if (!todo.reminderRule?.expression.isNullOrBlank()) put("reminderRule", todo.reminderRule?.expression)
                                     if (todo.recurringTemplateId != null) {
                                         put("recurringTemplateId", todo.recurringTemplateId)
                                     }
@@ -645,6 +658,13 @@ private fun JSONObject.toTodoItem(
         isCompleted = optBoolean("isCompleted", false),
         recurringTemplateId = mappedTemplateId,
         recurringOccurrenceDate = occurrenceDate.takeIf(String::isNotBlank)?.let(AppDate::fromStorageString),
+        scheduleType = ScheduleType.entries.firstOrNull { it.name == optString("scheduleType", ScheduleType.PERIODIC_TASK.name) } ?: ScheduleType.PERIODIC_TASK,
+        status = ScheduleStatus.entries.firstOrNull { it.name == optString("status", ScheduleStatus.ACTIVE.name) } ?: ScheduleStatus.ACTIVE,
+        priority = Priority.entries.firstOrNull { it.name == optString("priority", Priority.NORMAL.name) } ?: Priority.NORMAL,
+        originalText = optString("originalText", "").takeIf(String::isNotBlank),
+        recurrenceRule = optString("recurrenceRule", "").takeIf(String::isNotBlank)?.let(::RecurrenceRule),
+        reminderRule = optString("reminderRule", "").takeIf(String::isNotBlank)?.let(::ReminderRule),
+        completionMode = CompletionMode.entries.firstOrNull { it.name == optString("completionMode", CompletionMode.CHECK.name) } ?: CompletionMode.CHECK,
     )
 }
 

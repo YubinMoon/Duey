@@ -91,6 +91,7 @@ import com.terry.duey.model.AppDate
 import com.terry.duey.model.Category
 import com.terry.duey.model.RecurrenceTypes
 import com.terry.duey.model.RecurringTemplate
+import com.terry.duey.model.ScheduleType
 import com.terry.duey.model.TodoItem
 import com.terry.duey.ui.theme.MyTodoTheme
 import com.terry.duey.ui.theme.SundayRed
@@ -101,7 +102,10 @@ import java.io.InputStreamReader
 import java.util.Calendar
 
 @Composable
-fun MoreScreen(viewModel: TodoViewModel) {
+fun MoreScreen(
+    viewModel: TodoViewModel,
+    onCreateSchedule: (ScheduleType) -> Unit = {},
+) {
     var activeSubScreen by remember { mutableStateOf<SubScreen?>(null) }
     val context = LocalContext.current
 
@@ -141,6 +145,7 @@ fun MoreScreen(viewModel: TodoViewModel) {
                         ).show()
                     }
                 },
+                onCreateSchedule = onCreateSchedule,
             )
         }
     }
@@ -155,6 +160,7 @@ private fun MoreMenuContent(
     onRecurringManagementClick: () -> Unit,
     onBackupRestoreClick: () -> Unit,
     onFullSyncClick: () -> Unit,
+    onCreateSchedule: (ScheduleType) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -175,6 +181,14 @@ private fun MoreMenuContent(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
             )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            TextButton(onClick = { onCreateSchedule(ScheduleType.ROUTINE) }) { Text("루틴 추가") }
+            TextButton(onClick = { onCreateSchedule(ScheduleType.MAINTENANCE) }) { Text("유지보수") }
         }
         Spacer(Modifier.height(8.dp))
         Column(
@@ -473,6 +487,8 @@ private fun AllScheduleRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            Spacer(Modifier.height(4.dp))
+            ScheduleTypeChip(type = todo.scheduleType)
             Text(
                 text = "${todo.startDate} ~ ${todo.endDate}",
                 style = MaterialTheme.typography.labelSmall,
@@ -1373,6 +1389,7 @@ private fun MoreScreenPreview() {
                 onRecurringManagementClick = {},
                 onBackupRestoreClick = {},
                 onFullSyncClick = {},
+                onCreateSchedule = {},
             )
         }
     }

@@ -90,7 +90,21 @@ public class GeminiScheduleAiProvider implements ScheduleAiProvider {
                                         "start_date",
                                         dateSchema(),
                                         "end_date",
-                                        dateSchema()))
+                                        dateSchema(),
+                                        "schedule_type",
+                                        scheduleTypeSchema(),
+                                        "status",
+                                        scheduleStatusSchema(),
+                                        "priority",
+                                        prioritySchema(),
+                                        "completion_mode",
+                                        completionModeSchema(),
+                                        "original_text",
+                                        stringSchema(),
+                                        "recurrence_rule",
+                                        stringSchema(),
+                                        "reminder_rule",
+                                        stringSchema()))
                         .required(List.of("title", "start_date", "end_date"))
                         .propertyOrdering(
                                 List.of(
@@ -98,7 +112,14 @@ public class GeminiScheduleAiProvider implements ScheduleAiProvider {
                                         "description",
                                         "category",
                                         "start_date",
-                                        "end_date"))
+                                        "end_date",
+                                        "schedule_type",
+                                        "status",
+                                        "priority",
+                                        "completion_mode",
+                                        "original_text",
+                                        "recurrence_rule",
+                                        "reminder_rule"))
                         .build();
         return GenerateContentConfig.builder()
                 .systemInstruction(Content.fromParts(Part.fromText(prompt.systemPrompt())))
@@ -115,6 +136,27 @@ public class GeminiScheduleAiProvider implements ScheduleAiProvider {
 
     private Schema dateSchema() {
         return Schema.builder().type(Known.STRING).format("date").build();
+    }
+
+    private Schema enumSchema(List<String> allowedValues) {
+        return Schema.builder().type(Known.STRING).enumValues(allowedValues).build();
+    }
+
+    private Schema scheduleTypeSchema() {
+        return enumSchema(List.of("EVENT", "DEADLINE", "ROUTINE", "CONDITIONAL_ROUTINE",
+                "PERIODIC_TASK", "PROJECT_TASK", "REMINDER", "MAINTENANCE"));
+    }
+
+    private Schema scheduleStatusSchema() {
+        return enumSchema(List.of("ACTIVE", "PAUSED", "COMPLETED", "CANCELLED", "ARCHIVED"));
+    }
+
+    private Schema prioritySchema() {
+        return enumSchema(List.of("LOW", "NORMAL", "HIGH", "CRITICAL"));
+    }
+
+    private Schema completionModeSchema() {
+        return enumSchema(List.of("CHECK", "COUNT", "DURATION", "PROGRESS", "AUTO"));
     }
 
     private ParsedScheduleDraft parseDraft(String rawText) {
@@ -135,8 +177,14 @@ public class GeminiScheduleAiProvider implements ScheduleAiProvider {
                     json.path("description").asString("").trim(),
                     json.path("category").asString("").trim(),
                     start.toString(),
-                    end.toString());
-
+                    end.toString(),
+                    normalizedOrDefault(json.path("schedule_type").asString(""), "PERIODIC_TASK"),
+                    normalizedOrDefault(json.path("status").asString(""), "ACTIVE"),
+                    normalizedOrDefault(json.path("priority").asString(""), "NORMAL"),
+                    normalizedOrDefault(json.path("completion_mode").asString(""), "CHECK"),
+                    nullIfBlank(json.path("original_text").asString("")),
+                    nullIfBlank(json.path("recurrence_rule").asString("")),
+                    nullIfBlank(json.path("reminder_rule").asString("")));
         } catch (ResponseStatusException exception) {
             throw exception;
         } catch (Exception exception) {
@@ -151,5 +199,18 @@ public class GeminiScheduleAiProvider implements ScheduleAiProvider {
         } catch (RuntimeException ignored) {
             return fallback;
         }
+    }
+
+    private String normalizedOrDefault(String value, String fallback) {
+        String normalized = value == null ? "" : value.trim().toUpperCase();
+        return normalized.isBlank() ? fallback : normalized;
+    }
+
+    private String nullIfBlank(String value) {
+        if (value == null) {
+            return null;
+        }
+        String trimmed = value.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 }

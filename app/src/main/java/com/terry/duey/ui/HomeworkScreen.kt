@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Today
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +60,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.terry.duey.model.AppDate
+import com.terry.duey.model.ScheduleType
 import com.terry.duey.model.TodoItem
 import com.terry.duey.ui.theme.MyTodoTheme
 import com.terry.duey.viewmodel.TodoViewModel
@@ -69,7 +71,10 @@ private const val PULL_THRESHOLD = 120f
 private data class DateGroup(val date: AppDate, val todos: List<TodoItem>)
 
 @Composable
-fun HomeworkScreen(viewModel: TodoViewModel) {
+fun HomeworkScreen(
+    viewModel: TodoViewModel,
+    onCreateSchedule: (ScheduleType) -> Unit = {},
+) {
     val today = remember { AppDate.today() }
     val maxDate = remember { today.addDays(182) }
 
@@ -157,6 +162,7 @@ fun HomeworkScreen(viewModel: TodoViewModel) {
         onToggleComplete = {
             viewModel.toggleTodoCompletion(it.id)
         },
+        onCreateSchedule = onCreateSchedule,
     )
 }
 
@@ -169,6 +175,7 @@ private fun HomeworkContent(
     onLoadMore: () -> Unit,
     onTodoClick: (TodoItem) -> Unit,
     onToggleComplete: (TodoItem) -> Unit,
+    onCreateSchedule: (ScheduleType) -> Unit,
 ) {
     val pullProgressState = remember { mutableFloatStateOf(0f) }
     val scope = rememberCoroutineScope()
@@ -215,6 +222,14 @@ private fun HomeworkContent(
                 .padding(horizontal = 20.dp),
         ) {
             Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(onClick = { onCreateSchedule(ScheduleType.DEADLINE) }) { Text("마감 추가") }
+                TextButton(onClick = { onCreateSchedule(ScheduleType.PERIODIC_TASK) }) { Text("기간 작업") }
+            }
+            Spacer(Modifier.height(4.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -428,13 +443,17 @@ private fun TodoRow(
         )
         Spacer(Modifier.width(4.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
                 text = todo.title,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
                 color = if (todo.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurface,
                 textDecoration = if (todo.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
             )
+                Spacer(Modifier.width(6.dp))
+                ScheduleTypeChip(type = todo.scheduleType)
+            }
             if (todo.description.isNotBlank()) {
                 Text(
                     text = todo.description,
