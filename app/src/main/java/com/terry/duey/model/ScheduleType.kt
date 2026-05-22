@@ -9,4 +9,5 @@ enum class ScheduleType {
     PROJECT_TASK,
     REMINDER,
     MAINTENANCE,
+    OPEN_ENDED_TASK,
 }

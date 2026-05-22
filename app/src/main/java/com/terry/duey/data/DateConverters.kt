@@ -3,6 +3,7 @@ package com.terry.duey.data
 import androidx.room.TypeConverter
 import com.terry.duey.model.AppDate
 import com.terry.duey.model.CompletionMode
+import com.terry.duey.model.DisplayPolicy
 import com.terry.duey.model.Priority
 import com.terry.duey.model.RecurrenceRule
 import com.terry.duey.model.ReminderRule
@@ -21,6 +22,13 @@ class DateConverters {
 
     @TypeConverter
     fun toScheduleType(value: String): ScheduleType = ScheduleType.entries.firstOrNull { it.name == value } ?: ScheduleType.PERIODIC_TASK
+
+    @TypeConverter
+    fun fromDisplayPolicy(value: DisplayPolicy): String = value.name
+
+    @TypeConverter
+    fun toDisplayPolicy(value: String): DisplayPolicy =
+        DisplayPolicy.entries.firstOrNull { it.name == value } ?: DisplayPolicy.RANGE_ON_CALENDAR
 
     @TypeConverter
     fun fromScheduleStatus(value: ScheduleStatus): String = value.name

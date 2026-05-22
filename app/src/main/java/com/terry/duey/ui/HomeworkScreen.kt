@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.terry.duey.model.AppDate
+import com.terry.duey.model.DisplayPolicy
 import com.terry.duey.model.ScheduleType
 import com.terry.duey.model.TodoItem
 import com.terry.duey.ui.theme.MyTodoTheme
@@ -88,16 +89,21 @@ fun HomeworkScreen(
         derivedStateOf {
             val dateToTodos = mutableMapOf<AppDate, MutableList<TodoItem>>()
 
-            todos.forEach { todo ->
-                fun addTodoForDate(date: AppDate) {
+                todos.forEach { todo ->
+                    fun addTodoForDate(date: AppDate) {
                     if (date in today..maxDate) {
                         dateToTodos.getOrPut(date) { mutableListOf() }.add(todo)
                     }
-                }
+                    }
 
-                if (todo.startDate <= today && today <= todo.endDate) {
-                    addTodoForDate(today)
-                }
+                    if (todo.displayPolicy == DisplayPolicy.TODAY_ONLY_UNTIL_COMPLETE) {
+                        if (!todo.isCompleted) addTodoForDate(today)
+                        return@forEach
+                    }
+
+                    if (todo.startDate <= today && today <= todo.endDate) {
+                        addTodoForDate(today)
+                    }
                 if (todo.startDate > today) {
                     addTodoForDate(todo.startDate)
                 }

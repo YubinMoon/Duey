@@ -119,7 +119,7 @@ public class SyncRepository {
                 .sql(
                         """
                         SELECT id, title, description, category_id, start_date, end_date, is_completed,
-                               recurring_template_id, recurring_occurrence_date, schedule_type, status, priority,
+                               recurring_template_id, recurring_occurrence_date, schedule_type, display_policy, status, priority,
                                original_text, recurrence_rule, reminder_rule, completion_mode,
                                created_at, updated_at, deleted_at
                         FROM todos WHERE user_id = :userId %s ORDER BY start_date ASC, end_date ASC, title ASC
@@ -140,6 +140,7 @@ public class SyncRepository {
                                         rs.getString("recurring_template_id"),
                                         rs.getString("recurring_occurrence_date"),
                                         rs.getString("schedule_type"),
+                                        rs.getString("display_policy"),
                                         rs.getString("status"),
                                         rs.getString("priority"),
                                         rs.getString("original_text"),
@@ -239,7 +240,7 @@ public class SyncRepository {
                                        start_date = :startDate, end_date = :endDate, is_completed = :completed,
                                        recurring_template_id = :recurringTemplateId,
                                        recurring_occurrence_date = :recurringOccurrenceDate,
-                                       schedule_type = :scheduleType, status = :status, priority = :priority,
+                                       schedule_type = :scheduleType, display_policy = :displayPolicy, status = :status, priority = :priority,
                                        original_text = :originalText, recurrence_rule = :recurrenceRule,
                                        reminder_rule = :reminderRule, completion_mode = :completionMode,
                                        updated_at = :updatedAt, deleted_at = :deletedAt
@@ -254,6 +255,7 @@ public class SyncRepository {
                         .param("recurringTemplateId", todo.recurringTemplateId())
                         .param("recurringOccurrenceDate", todo.recurringOccurrenceDate())
                         .param("scheduleType", valueOrDefault(todo.scheduleType(), "PERIODIC_TASK"))
+                        .param("displayPolicy", valueOrDefault(todo.displayPolicy(), "RANGE_ON_CALENDAR"))
                         .param("status", valueOrDefault(todo.status(), "ACTIVE"))
                         .param("priority", valueOrDefault(todo.priority(), "NORMAL"))
                         .param("originalText", todo.originalText())
@@ -275,12 +277,12 @@ public class SyncRepository {
                             """
                             INSERT INTO todos (
                                 id, user_id, title, description, category_id, start_date, end_date, is_completed,
-                                recurring_template_id, recurring_occurrence_date, schedule_type, status, priority,
+                                recurring_template_id, recurring_occurrence_date, schedule_type, display_policy, status, priority,
                                 original_text, recurrence_rule, reminder_rule, completion_mode,
                                 created_at, updated_at, deleted_at
                             ) VALUES (
                                 :id, :userId, :title, :description, :categoryId, :startDate, :endDate, :completed,
-                                :recurringTemplateId, :recurringOccurrenceDate, :scheduleType, :status, :priority,
+                                :recurringTemplateId, :recurringOccurrenceDate, :scheduleType, :displayPolicy, :status, :priority,
                                 :originalText, :recurrenceRule, :reminderRule, :completionMode,
                                 :createdAt, :updatedAt, :deletedAt
                             )
@@ -296,6 +298,7 @@ public class SyncRepository {
                     .param("recurringTemplateId", todo.recurringTemplateId())
                     .param("recurringOccurrenceDate", todo.recurringOccurrenceDate())
                     .param("scheduleType", valueOrDefault(todo.scheduleType(), "PERIODIC_TASK"))
+                    .param("displayPolicy", valueOrDefault(todo.displayPolicy(), "RANGE_ON_CALENDAR"))
                     .param("status", valueOrDefault(todo.status(), "ACTIVE"))
                     .param("priority", valueOrDefault(todo.priority(), "NORMAL"))
                     .param("originalText", todo.originalText())

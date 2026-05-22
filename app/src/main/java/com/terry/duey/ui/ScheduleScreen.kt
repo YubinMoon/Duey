@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.terry.duey.model.AppDate
+import com.terry.duey.model.DisplayPolicy
 import com.terry.duey.model.ScheduleType
 import com.terry.duey.model.TodoItem
 import com.terry.duey.ui.theme.MyTodoTheme
@@ -130,8 +131,8 @@ private fun ScheduleContent(
 
             // We only care about the range visible in the current view (roughly 1 month +/- a few days)
             // A simple approach is to calculate for all todos that overlap with the current year/month
-            todos.forEach { todo ->
-                if (!todo.isCompleted) {
+                todos.forEach { todo ->
+                    if (!todo.isCompleted && todo.displayPolicy != DisplayPolicy.TODAY_ONLY_UNTIL_COMPLETE) {
                     var d = todo.startDate
                     while (d <= todo.endDate) {
                         // Only store counts for the current context to keep map small
@@ -288,7 +289,11 @@ private fun ScheduleContent(
                                     }
 
                                     val isInRange =
-                                        currentSelectedTodo?.let { date >= it.startDate && date <= it.endDate }
+                                        currentSelectedTodo?.let {
+                                            it.displayPolicy != DisplayPolicy.TODAY_ONLY_UNTIL_COMPLETE &&
+                                                date >= it.startDate &&
+                                                date <= it.endDate
+                                        }
                                             ?: false
 
                                     val count = todoCounts[date] ?: 0
@@ -327,7 +332,11 @@ private fun ScheduleContent(
             ) {
                 val dayTodos by remember(selectedDate, todos) {
                     derivedStateOf {
-                        todos.filter { it.startDate <= selectedDate && selectedDate <= it.endDate }
+                        todos.filter {
+                            it.displayPolicy != DisplayPolicy.TODAY_ONLY_UNTIL_COMPLETE &&
+                                it.startDate <= selectedDate &&
+                                selectedDate <= it.endDate
+                        }
                             .sortedWith(
                                 compareBy(
                                     { it.isCompleted },

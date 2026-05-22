@@ -16,6 +16,7 @@ import com.terry.duey.data.syncRecurringTemplate
 import com.terry.duey.model.AppDate
 import com.terry.duey.model.Category
 import com.terry.duey.model.CompletionMode
+import com.terry.duey.model.DisplayPolicy
 import com.terry.duey.model.Priority
 import com.terry.duey.model.RecurrenceRule
 import com.terry.duey.model.RecurrenceTypes
@@ -281,6 +282,7 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                                 .takeIf(String::isNotBlank)
                                 ?.let(AppDate::fromStorageString),
                             scheduleType = ScheduleType.entries.firstOrNull { it.name == remote.scheduleType } ?: ScheduleType.PERIODIC_TASK,
+                            displayPolicy = DisplayPolicy.entries.firstOrNull { it.name == remote.displayPolicy } ?: DisplayPolicy.RANGE_ON_CALENDAR,
                             status = ScheduleStatus.entries.firstOrNull { it.name == remote.status } ?: ScheduleStatus.ACTIVE,
                             priority = Priority.entries.firstOrNull { it.name == remote.priority } ?: Priority.NORMAL,
                             originalText = remote.originalText.takeIf(String::isNotBlank),
@@ -589,6 +591,7 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                                     put("endDate", todo.endDate.toStorageString())
                                     put("isCompleted", todo.isCompleted)
                                     put("scheduleType", todo.scheduleType.name)
+                                    put("displayPolicy", todo.displayPolicy.name)
                                     put("status", todo.status.name)
                                     put("priority", todo.priority.name)
                                     put("completionMode", todo.completionMode.name)
@@ -720,6 +723,9 @@ private fun JSONObject.toTodoItem(
         recurringTemplateId = mappedTemplateId,
         recurringOccurrenceDate = occurrenceDate.takeIf(String::isNotBlank)?.let(AppDate::fromStorageString),
         scheduleType = ScheduleType.entries.firstOrNull { it.name == optString("scheduleType", ScheduleType.PERIODIC_TASK.name) } ?: ScheduleType.PERIODIC_TASK,
+        displayPolicy = DisplayPolicy.entries.firstOrNull {
+            it.name == optString("displayPolicy", DisplayPolicy.RANGE_ON_CALENDAR.name)
+        } ?: DisplayPolicy.RANGE_ON_CALENDAR,
         status = ScheduleStatus.entries.firstOrNull { it.name == optString("status", ScheduleStatus.ACTIVE.name) } ?: ScheduleStatus.ACTIVE,
         priority = Priority.entries.firstOrNull { it.name == optString("priority", Priority.NORMAL.name) } ?: Priority.NORMAL,
         originalText = optString("originalText", "").takeIf(String::isNotBlank),
@@ -865,6 +871,7 @@ private fun TodoItem.toRemoteTodo(
     recurringTemplateId = recurringTemplateId?.let { templateRemoteIdsByLocalId[it] }.orEmpty(),
     recurringOccurrenceDate = recurringOccurrenceDate?.toStorageString().orEmpty(),
     scheduleType = scheduleType.name,
+    displayPolicy = displayPolicy.name,
     status = status.name,
     priority = priority.name,
     originalText = originalText.orEmpty(),

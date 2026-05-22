@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS todos (
     recurring_template_id TEXT,
     recurring_occurrence_date TEXT,
     schedule_type TEXT NOT NULL DEFAULT 'PERIODIC_TASK',
+    display_policy TEXT NOT NULL DEFAULT 'RANGE_ON_CALENDAR',
     status TEXT NOT NULL DEFAULT 'ACTIVE',
     priority TEXT NOT NULL DEFAULT 'NORMAL',
     original_text TEXT,

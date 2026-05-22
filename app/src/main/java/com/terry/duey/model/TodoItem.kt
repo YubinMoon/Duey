@@ -94,6 +94,7 @@ data class TodoItem(
     val recurringTemplateId: Long? = null,
     val recurringOccurrenceDate: AppDate? = null,
     val scheduleType: ScheduleType = ScheduleType.PERIODIC_TASK,
+    val displayPolicy: DisplayPolicy = DisplayPolicy.RANGE_ON_CALENDAR,
     val status: ScheduleStatus = ScheduleStatus.ACTIVE,
     val priority: Priority = Priority.NORMAL,
     val originalText: String? = null,
