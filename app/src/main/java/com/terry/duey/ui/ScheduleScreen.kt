@@ -40,10 +40,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.terry.duey.model.AppDate
+import com.terry.duey.model.ScheduleType
 import com.terry.duey.model.TodoItem
 import com.terry.duey.ui.theme.MyTodoTheme
 import com.terry.duey.ui.theme.SaturdayBlue
@@ -74,7 +75,10 @@ import com.terry.duey.viewmodel.TodoViewModel
 import java.util.Calendar
 
 @Composable
-fun ScheduleScreen(viewModel: TodoViewModel) {
+fun ScheduleScreen(
+    viewModel: TodoViewModel,
+    onCreateSchedule: (ScheduleType) -> Unit = {},
+) {
     val today = remember { AppDate.today() }
     val todos by viewModel.todos.collectAsStateWithLifecycle()
     var detailTodoId by remember { mutableStateOf<Long?>(null) }
@@ -99,6 +103,7 @@ fun ScheduleScreen(viewModel: TodoViewModel) {
         today = today,
         todos = todos,
         onOpenTodoDetail = { detailTodoId = it.id },
+        onCreateSchedule = onCreateSchedule,
     )
 }
 
@@ -107,6 +112,7 @@ private fun ScheduleContent(
     today: AppDate,
     todos: List<TodoItem>,
     onOpenTodoDetail: (TodoItem) -> Unit,
+    onCreateSchedule: (ScheduleType) -> Unit,
 ) {
     var selectedDate by remember { mutableStateOf(today) }
     var calYear by remember { mutableIntStateOf(today.year) }
@@ -171,6 +177,14 @@ private fun ScheduleContent(
                 )
             }
             Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                TextButton(onClick = { onCreateSchedule(ScheduleType.EVENT) }) { Text("이벤트 추가") }
+                TextButton(onClick = { onCreateSchedule(ScheduleType.REMINDER) }) { Text("리마인더") }
+            }
+            Spacer(Modifier.height(4.dp))
 
             Column(
                 modifier = Modifier
@@ -479,13 +493,17 @@ private fun ScheduleListItem(
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
                 text = todo.title,
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
                 textDecoration = if (todo.isCompleted) TextDecoration.LineThrough else TextDecoration.None,
                 color = if (todo.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurface,
             )
+                Spacer(Modifier.width(6.dp))
+                ScheduleTypeChip(type = todo.scheduleType)
+            }
             if (todo.description.isNotBlank()) {
                 Text(
                     text = todo.description,
