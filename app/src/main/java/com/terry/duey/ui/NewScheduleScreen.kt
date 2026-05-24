@@ -54,6 +54,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -105,7 +107,6 @@ import com.terry.duey.BuildConfig
 import com.terry.duey.model.AppDate
 import com.terry.duey.model.Category
 import com.terry.duey.model.DisplayPolicy
-import com.terry.duey.model.ScheduleType
 import com.terry.duey.model.TodoItem
 import com.terry.duey.ui.theme.MyTodoTheme
 import com.terry.duey.ui.theme.SaturdayBlue
@@ -123,17 +124,12 @@ import androidx.compose.ui.semantics.testTag as semanticsTestTag
 @Composable
 fun NewScheduleScreen(
     viewModel: TodoViewModel,
-    initialScheduleType: ScheduleType = ScheduleType.PERIODIC_TASK,
     onSaved: () -> Unit = {},
 ) {
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
     var categoryId by remember { mutableStateOf<Long?>(null) }
-    var scheduleType by remember { mutableStateOf(initialScheduleType) }
-
-    LaunchedEffect(initialScheduleType) {
-        scheduleType = initialScheduleType
-    }
+    var displayPolicy by remember { mutableStateOf(DisplayPolicy.DATE_RANGE) }
 
     var startDate by remember { mutableStateOf(AppDate.today()) }
     var endDate by remember { mutableStateOf(AppDate.today()) }
@@ -178,7 +174,7 @@ fun NewScheduleScreen(
             categoryId = viewModel.categoryIdForName(draft.category)
             startDate = draft.startDate
             endDate = draft.endDate
-            scheduleType = draft.scheduleType
+            displayPolicy = draft.displayPolicy
         }
     }
 
@@ -202,9 +198,9 @@ fun NewScheduleScreen(
         onDescriptionChange = { description = it },
         categories = categories,
         selectedCategoryId = categoryId,
-        selectedScheduleType = scheduleType,
+        selectedDisplayPolicy = displayPolicy,
         onCategorySelected = { categoryId = it },
-        onScheduleTypeSelected = { scheduleType = it },
+        onDisplayPolicySelected = { displayPolicy = it },
         onCategoryAdded = viewModel::addCategory,
         startDate = startDate,
         endDate = endDate,
@@ -220,12 +216,7 @@ fun NewScheduleScreen(
                     title = title.trim(),
                     description = description.trim(),
                     categoryId = categoryId,
-                    scheduleType = scheduleType,
-                    displayPolicy = if (scheduleType == ScheduleType.OPEN_ENDED_TASK) {
-                        DisplayPolicy.TODAY_ONLY_UNTIL_COMPLETE
-                    } else {
-                        DisplayPolicy.RANGE_ON_CALENDAR
-                    },
+                    displayPolicy = displayPolicy,
                     status = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.status
                         ?: com.terry.duey.model.ScheduleStatus.ACTIVE,
                     priority = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.priority
@@ -309,8 +300,8 @@ private fun NewScheduleContent(
     categories: List<com.terry.duey.model.Category>,
     selectedCategoryId: Long?,
     onCategorySelected: (Long?) -> Unit,
-    selectedScheduleType: ScheduleType,
-    onScheduleTypeSelected: (ScheduleType) -> Unit,
+    selectedDisplayPolicy: DisplayPolicy,
+    onDisplayPolicySelected: (DisplayPolicy) -> Unit,
     onCategoryAdded: (String, (com.terry.duey.model.Category) -> Unit) -> Unit,
     startDate: AppDate,
     endDate: AppDate,
@@ -391,9 +382,9 @@ private fun NewScheduleContent(
                         onClick = onRangeClick,
                     )
 
-                    ScheduleTypeSelectorRow(
-                        selectedType = selectedScheduleType,
-                        onSelected = onScheduleTypeSelected,
+                    DisplayPolicySelectorRow(
+                        selectedPolicy = selectedDisplayPolicy,
+                        onSelected = onDisplayPolicySelected,
                     )
 
                     CategorySelectorRow(
@@ -435,6 +426,8 @@ private fun NewScheduleContent(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
                 ) {
                     Text("일정 저장하기", style = MaterialTheme.typography.titleMedium)
@@ -1340,8 +1333,8 @@ private fun NewScheduleScreenPreview() {
             categories = listOf(Category(id = 1L, name = "Preview", sortOrder = 0)),
             selectedCategoryId = null,
             onCategorySelected = {},
-            selectedScheduleType = ScheduleType.PERIODIC_TASK,
-            onScheduleTypeSelected = {},
+            selectedDisplayPolicy = DisplayPolicy.DATE_RANGE,
+            onDisplayPolicySelected = {},
             onCategoryAdded = { _, _ -> },
             startDate = startDate,
             endDate = endDate,
@@ -1362,31 +1355,36 @@ private fun NewScheduleScreenPreview() {
 }
 
 @Composable
-private fun ScheduleTypeSelectorRow(selectedType: ScheduleType, onSelected: (ScheduleType) -> Unit) {
+private fun DisplayPolicySelectorRow(selectedPolicy: DisplayPolicy, onSelected: (DisplayPolicy) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    BaselineSelectRow(
-        label = "일정 유형",
-        value = typeLabel(selectedType),
-        icon = {},
-        onClick = { expanded = true },
-    )
-    if (expanded) {
-        AlertDialog(
-            onDismissRequest = { expanded = false },
-            confirmButton = {},
-            title = { Text("일정 유형 선택") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    ScheduleType.entries.forEach { type ->
-                        TextButton(onClick = {
-                            onSelected(type)
-                            expanded = false
-                        }) {
-                            Text(typeLabel(type))
-                        }
-                    }
-                }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        BaselineSelectRow(
+            label = "관리 방식",
+            value = displayPolicyLabel(selectedPolicy),
+            icon = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.List,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
             },
+            onClick = { expanded = true },
         )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.fillMaxWidth(0.9f),
+        ) {
+            DisplayPolicy.entries.forEach { policy ->
+                DropdownMenuItem(
+                    text = { Text(displayPolicyLabel(policy)) },
+                    onClick = {
+                        onSelected(policy)
+                        expanded = false
+                    },
+                )
+            }
+        }
     }
 }

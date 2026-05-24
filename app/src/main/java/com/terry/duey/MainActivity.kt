@@ -37,7 +37,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -51,7 +50,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.terry.duey.model.ScheduleType
 import com.terry.duey.ui.HomeworkScreen
 import com.terry.duey.ui.MoreScreen
 import com.terry.duey.ui.NewScheduleScreen
@@ -82,7 +80,6 @@ fun MainScreen() {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var selectedTab by remember { mutableIntStateOf(0) }
-    var pendingScheduleType by remember { mutableStateOf(ScheduleType.PERIODIC_TASK) }
     var lastBackPressedAt by remember { mutableLongStateOf(0L) }
 
     BackHandler {
@@ -130,13 +127,13 @@ fun MainScreen() {
                         icon = {
                             Icon(
                                 imageVector = if (selectedTab == 0) Icons.Filled.Star else Icons.Outlined.Star,
-                                contentDescription = "숙제",
+                                contentDescription = "대시보드",
                                 modifier = Modifier.size(22.dp), // Slightly smaller icons to fit reduced height
                             )
                         },
                         label = {
                             Text(
-                                "숙제",
+                                "대시보드",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Medium,
                             )
@@ -239,29 +236,16 @@ fun MainScreen() {
             when (selectedTab) {
                 0 -> HomeworkScreen(
                     viewModel = viewModel,
-                    onCreateSchedule = { type ->
-                        pendingScheduleType = type
-                        selectedTab = 2
-                    },
                 )
                 1 -> ScheduleScreen(
                     viewModel = viewModel,
-                    onCreateSchedule = { type ->
-                        pendingScheduleType = type
-                        selectedTab = 2
-                    },
                 )
                 2 -> NewScheduleScreen(
                     viewModel = viewModel,
-                    initialScheduleType = pendingScheduleType,
                     onSaved = { selectedTab = 0 },
                 )
                 3 -> MoreScreen(
                     viewModel = viewModel,
-                    onCreateSchedule = { type ->
-                        pendingScheduleType = type
-                        selectedTab = 2
-                    },
                 )
             }
         }

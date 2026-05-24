@@ -40,7 +40,7 @@ public class ApiTestConfig {
                                 "학교",
                                 "2026-05-05",
                                 "2026-05-05",
-                                "PERIODIC_TASK",
+                                "DATE_RANGE",
                                 "ACTIVE",
                                 "NORMAL",
                                 "CHECK",

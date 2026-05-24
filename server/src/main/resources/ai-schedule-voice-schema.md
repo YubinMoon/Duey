@@ -12,7 +12,7 @@
 - `category: string`
 - `startDate: string (YYYY-MM-DD)` 또는 `start_date`
 - `endDate: string (YYYY-MM-DD)` 또는 `end_date`
-- `scheduleType: string` 또는 `schedule_type`
+- `displayPolicy: string` 또는 `display_policy`
 - `status: string` 또는 `schedule_status`
 - `priority: string`
 - `completionMode: string` 또는 `completion_mode`
@@ -22,16 +22,10 @@
 
 ## Enum values
 
-### scheduleType
+### displayPolicy
 
-- `EVENT`
-- `DEADLINE`
-- `ROUTINE`
-- `CONDITIONAL_ROUTINE`
-- `PERIODIC_TASK`
-- `PROJECT_TASK`
-- `REMINDER`
-- `MAINTENANCE`
+- `DATE_RANGE`
+- `ALWAYS_UNTIL_COMPLETE`
 
 ### status
 
@@ -58,7 +52,7 @@
 
 ## App fallback behavior
 
-- `scheduleType` 누락/파싱 실패 → `PERIODIC_TASK`
+- `displayPolicy` 누락/파싱 실패 → `DATE_RANGE`
 - `status` 누락/파싱 실패 → `ACTIVE`
 - `priority` 누락/파싱 실패 → `NORMAL`
 - `completionMode` 누락/파싱 실패 → `CHECK`

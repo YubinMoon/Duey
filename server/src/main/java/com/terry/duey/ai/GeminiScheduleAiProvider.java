@@ -86,7 +86,7 @@ public class GeminiScheduleAiProvider implements ScheduleAiProvider {
                                         Map.entry("category", stringSchema()),
                                         Map.entry("start_date", dateSchema()),
                                         Map.entry("end_date", dateSchema()),
-                                        Map.entry("schedule_type", scheduleTypeSchema()),
+                                        Map.entry("display_policy", displayPolicySchema()),
                                         Map.entry("status", scheduleStatusSchema()),
                                         Map.entry("priority", prioritySchema()),
                                         Map.entry("completion_mode", completionModeSchema()),
@@ -101,7 +101,7 @@ public class GeminiScheduleAiProvider implements ScheduleAiProvider {
                                         "category",
                                         "start_date",
                                         "end_date",
-                                        "schedule_type",
+                                        "display_policy",
                                         "status",
                                         "priority",
                                         "completion_mode",
@@ -130,17 +130,8 @@ public class GeminiScheduleAiProvider implements ScheduleAiProvider {
         return Schema.builder().type(Known.STRING).enum_(allowedValues).build();
     }
 
-    private Schema scheduleTypeSchema() {
-        return enumSchema(
-                List.of(
-                        "EVENT",
-                        "DEADLINE",
-                        "ROUTINE",
-                        "CONDITIONAL_ROUTINE",
-                        "PERIODIC_TASK",
-                        "PROJECT_TASK",
-                        "REMINDER",
-                        "MAINTENANCE"));
+    private Schema displayPolicySchema() {
+        return enumSchema(List.of("DATE_RANGE", "ALWAYS_UNTIL_COMPLETE"));
     }
 
     private Schema scheduleStatusSchema() {
@@ -174,7 +165,7 @@ public class GeminiScheduleAiProvider implements ScheduleAiProvider {
                     json.path("category").asString("").trim(),
                     start.toString(),
                     end.toString(),
-                    normalizedOrDefault(json.path("schedule_type").asString(""), "PERIODIC_TASK"),
+                    normalizedOrDefault(json.path("display_policy").asString(""), "DATE_RANGE"),
                     normalizedOrDefault(json.path("status").asString(""), "ACTIVE"),
                     normalizedOrDefault(json.path("priority").asString(""), "NORMAL"),
                     normalizedOrDefault(json.path("completion_mode").asString(""), "CHECK"),

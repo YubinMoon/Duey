@@ -6,7 +6,7 @@ public record ParsedScheduleDraft(
         String category,
         String startDate,
         String endDate,
-        String scheduleType,
+        String displayPolicy,
         String status,
         String priority,
         String completionMode,

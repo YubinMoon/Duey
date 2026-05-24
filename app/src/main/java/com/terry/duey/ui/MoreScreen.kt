@@ -2,8 +2,6 @@ package com.terry.duey.ui
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -32,14 +30,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FileDownload
-import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -56,8 +51,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -69,7 +62,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,21 +83,14 @@ import com.terry.duey.model.AppDate
 import com.terry.duey.model.Category
 import com.terry.duey.model.RecurrenceTypes
 import com.terry.duey.model.RecurringTemplate
-import com.terry.duey.model.ScheduleType
 import com.terry.duey.model.TodoItem
 import com.terry.duey.ui.theme.MyTodoTheme
 import com.terry.duey.ui.theme.SundayRed
 import com.terry.duey.viewmodel.TodoViewModel
-import kotlinx.coroutines.launch
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.util.Calendar
 
 @Composable
-fun MoreScreen(
-    viewModel: TodoViewModel,
-    onCreateSchedule: (ScheduleType) -> Unit = {},
-) {
+fun MoreScreen(viewModel: TodoViewModel) {
     var activeSubScreen by remember { mutableStateOf<SubScreen?>(null) }
     val context = LocalContext.current
 
@@ -126,16 +111,10 @@ fun MoreScreen(
                 onBack = { activeSubScreen = null },
             )
 
-            SubScreen.BackupRestore -> BackupRestoreScreen(
-                viewModel = viewModel,
-                onBack = { activeSubScreen = null },
-            )
-
             null -> MoreMenuContent(
                 onAllSchedulesClick = { activeSubScreen = SubScreen.AllSchedules },
                 onCategoryManagementClick = { activeSubScreen = SubScreen.CategoryManagement },
                 onRecurringManagementClick = { activeSubScreen = SubScreen.RecurringManagement },
-                onBackupRestoreClick = { activeSubScreen = SubScreen.BackupRestore },
                 onFullSyncClick = {
                     viewModel.fullSync { success ->
                         Toast.makeText(
@@ -145,22 +124,19 @@ fun MoreScreen(
                         ).show()
                     }
                 },
-                onCreateSchedule = onCreateSchedule,
             )
         }
     }
 }
 
-private enum class SubScreen { AllSchedules, CategoryManagement, RecurringManagement, BackupRestore }
+private enum class SubScreen { AllSchedules, CategoryManagement, RecurringManagement }
 
 @Composable
 private fun MoreMenuContent(
     onAllSchedulesClick: () -> Unit,
     onCategoryManagementClick: () -> Unit,
     onRecurringManagementClick: () -> Unit,
-    onBackupRestoreClick: () -> Unit,
     onFullSyncClick: () -> Unit,
-    onCreateSchedule: (ScheduleType) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -181,14 +157,6 @@ private fun MoreMenuContent(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground,
             )
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TextButton(onClick = { onCreateSchedule(ScheduleType.ROUTINE) }) { Text("루틴 추가") }
-            TextButton(onClick = { onCreateSchedule(ScheduleType.MAINTENANCE) }) { Text("유지보수") }
         }
         Spacer(Modifier.height(8.dp))
         Column(
@@ -227,15 +195,6 @@ private fun MoreMenuContent(
                 title = "반복 일정 관리",
                 icon = Icons.Default.DateRange,
                 onClick = onRecurringManagementClick,
-            )
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 20.dp),
-                thickness = 0.5.dp,
-            )
-            MenuItem(
-                title = "백업 및 복구",
-                icon = Icons.Default.Backup,
-                onClick = onBackupRestoreClick,
             )
             HorizontalDivider(
                 modifier = Modifier.padding(horizontal = 20.dp),
@@ -488,7 +447,7 @@ private fun AllScheduleRow(
                 )
             }
             Spacer(Modifier.height(4.dp))
-            ScheduleTypeChip(type = todo.scheduleType)
+            DisplayPolicyChip(policy = todo.displayPolicy)
             Text(
                 text = "${todo.startDate} ~ ${todo.endDate}",
                 style = MaterialTheme.typography.labelSmall,
@@ -1068,130 +1027,6 @@ private fun CategoryManagementScreen(viewModel: TodoViewModel, onBack: () -> Uni
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun BackupRestoreScreen(viewModel: TodoViewModel, onBack: () -> Unit) {
-    val context = LocalContext.current
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-
-    BackHandler(onBack = onBack)
-
-    val exportLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument("application/json"),
-    ) { uri ->
-        if (uri != null) {
-            try {
-                val json = viewModel.exportToJson()
-                context.contentResolver.openOutputStream(uri)?.use {
-                    it.write(json.toByteArray())
-                }
-                scope.launch {
-                    snackbarHostState.showSnackbar("일정을 내보냈습니다.")
-                }
-            } catch (e: Exception) {
-                scope.launch {
-                    snackbarHostState.showSnackbar("내보내기 실패: ${e.message}")
-                }
-            }
-        }
-    }
-
-    val importLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                try {
-                    val inputStream = context.contentResolver.openInputStream(uri)
-                    val reader = BufferedReader(InputStreamReader(inputStream))
-                    val content = reader.use { it.readText() }
-                    val addedCount = viewModel.importFromJson(content)
-                    if (addedCount >= 0) {
-                        snackbarHostState.showSnackbar("${addedCount}개의 일정을 새로 가져왔습니다.")
-                    } else {
-                        snackbarHostState.showSnackbar("복구 실패: 잘못된 형식의 파일입니다.")
-                    }
-                } catch (e: Exception) {
-                    snackbarHostState.showSnackbar("가져오기 실패: ${e.message}")
-                }
-            }
-        }
-    }
-
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                title = { Text("백업 및 복구") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로가기")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-            )
-        },
-    ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            Text(
-                "데이터 관리",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary,
-            )
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
-                    .border(
-                        width = 1.dp,
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(18.dp),
-                    )
-                    .clip(RoundedCornerShape(18.dp)),
-            ) {
-                MenuItem(
-                    title = "일정 내보내기 (JSON)",
-                    icon = Icons.Default.FileUpload,
-                    onClick = { exportLauncher.launch("my_todo_backup_${System.currentTimeMillis()}.json") },
-                )
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 20.dp),
-                    thickness = 0.5.dp,
-                )
-                MenuItem(
-                    title = "일정 가져오기 (JSON)",
-                    icon = Icons.Default.FileDownload,
-                    onClick = {
-                        importLauncher.launch(
-                            arrayOf(
-                                "application/json",
-                                "application/octet-stream",
-                            ),
-                        )
-                    },
-                )
-            }
-
-            Text(
-                "일정을 파일로 저장하거나, 저장된 파일에서 일정을 다시 불러올 수 있습니다. 가져오기 시 기존 일정과 중복되는 항목은 자동으로 제외됩니다.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                modifier = Modifier.padding(horizontal = 8.dp),
-            )
-        }
-    }
-}
-
 @Composable
 private fun CategoryItemTile(
     category: Category,
@@ -1387,9 +1222,7 @@ private fun MoreScreenPreview() {
                 onAllSchedulesClick = {},
                 onCategoryManagementClick = {},
                 onRecurringManagementClick = {},
-                onBackupRestoreClick = {},
                 onFullSyncClick = {},
-                onCreateSchedule = {},
             )
         }
     }

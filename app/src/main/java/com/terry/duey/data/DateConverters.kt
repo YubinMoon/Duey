@@ -8,7 +8,6 @@ import com.terry.duey.model.Priority
 import com.terry.duey.model.RecurrenceRule
 import com.terry.duey.model.ReminderRule
 import com.terry.duey.model.ScheduleStatus
-import com.terry.duey.model.ScheduleType
 
 class DateConverters {
     @TypeConverter
@@ -18,17 +17,10 @@ class DateConverters {
     fun toAppDate(value: String): AppDate = AppDate.fromStorageString(value)
 
     @TypeConverter
-    fun fromScheduleType(value: ScheduleType): String = value.name
-
-    @TypeConverter
-    fun toScheduleType(value: String): ScheduleType = ScheduleType.entries.firstOrNull { it.name == value } ?: ScheduleType.PERIODIC_TASK
-
-    @TypeConverter
     fun fromDisplayPolicy(value: DisplayPolicy): String = value.name
 
     @TypeConverter
-    fun toDisplayPolicy(value: String): DisplayPolicy =
-        DisplayPolicy.entries.firstOrNull { it.name == value } ?: DisplayPolicy.RANGE_ON_CALENDAR
+    fun toDisplayPolicy(value: String): DisplayPolicy = DisplayPolicy.entries.firstOrNull { it.name == value } ?: DisplayPolicy.DATE_RANGE
 
     @TypeConverter
     fun fromScheduleStatus(value: ScheduleStatus): String = value.name

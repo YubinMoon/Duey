@@ -23,7 +23,6 @@ import com.terry.duey.model.RecurrenceTypes
 import com.terry.duey.model.RecurringTemplate
 import com.terry.duey.model.ReminderRule
 import com.terry.duey.model.ScheduleStatus
-import com.terry.duey.model.ScheduleType
 import com.terry.duey.model.TodoItem
 import com.terry.duey.sync.RemoteCategory
 import com.terry.duey.sync.RemoteRecurringTemplate
@@ -38,32 +37,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 import java.time.Instant
 import java.util.UUID
 import com.terry.duey.data.syncRecurringSchedules as syncRecurringSchedulesForDatabase
-
-private data class TodoImportKey(
-    val title: String,
-    val description: String,
-    val categoryName: String,
-    val startDate: AppDate,
-    val endDate: AppDate,
-    val isCompleted: Boolean,
-)
-
-private data class RecurringTemplateImportKey(
-    val title: String,
-    val description: String,
-    val categoryName: String,
-    val repeatStartDate: AppDate,
-    val repeatEndDate: AppDate,
-    val repeatType: String,
-    val weeklyDays: String,
-    val monthlyDay: Int,
-    val periodLengthDays: Int,
-)
 
 private val todoListComparator =
     compareBy<TodoItem>({ it.startDate }, { it.endDate }, { it.title }, { it.id })
@@ -281,8 +257,7 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                             recurringOccurrenceDate = remote.recurringOccurrenceDate
                                 .takeIf(String::isNotBlank)
                                 ?.let(AppDate::fromStorageString),
-                            scheduleType = ScheduleType.entries.firstOrNull { it.name == remote.scheduleType } ?: ScheduleType.PERIODIC_TASK,
-                            displayPolicy = DisplayPolicy.entries.firstOrNull { it.name == remote.displayPolicy } ?: DisplayPolicy.RANGE_ON_CALENDAR,
+                            displayPolicy = DisplayPolicy.entries.firstOrNull { it.name == remote.displayPolicy } ?: DisplayPolicy.DATE_RANGE,
                             status = ScheduleStatus.entries.firstOrNull { it.name == remote.status } ?: ScheduleStatus.ACTIVE,
                             priority = Priority.entries.firstOrNull { it.name == remote.priority } ?: Priority.NORMAL,
                             originalText = remote.originalText.takeIf(String::isNotBlank),
@@ -561,194 +536,7 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             uploadDirtyChanges()
         }
     }
-
-    fun exportToJson(): String {
-        val root =
-            JSONObject().apply {
-                put(
-                    "categories",
-                    JSONArray().apply {
-                        categories.value.forEach { category ->
-                            put(
-                                JSONObject().apply {
-                                    put("name", category.name)
-                                    put("sortOrder", category.sortOrder)
-                                },
-                            )
-                        }
-                    },
-                )
-                put(
-                    "todos",
-                    JSONArray().apply {
-                        todos.value.forEach { todo ->
-                            put(
-                                JSONObject().apply {
-                                    put("title", todo.title)
-                                    put("description", todo.description)
-                                    put("category", categoryName(todo.categoryId))
-                                    put("startDate", todo.startDate.toStorageString())
-                                    put("endDate", todo.endDate.toStorageString())
-                                    put("isCompleted", todo.isCompleted)
-                                    put("scheduleType", todo.scheduleType.name)
-                                    put("displayPolicy", todo.displayPolicy.name)
-                                    put("status", todo.status.name)
-                                    put("priority", todo.priority.name)
-                                    put("completionMode", todo.completionMode.name)
-                                    if (!todo.originalText.isNullOrBlank()) put("originalText", todo.originalText)
-                                    todo.recurrenceRule?.expression?.takeIf(String::isNotBlank)?.let { put("recurrenceRule", it) }
-                                    todo.reminderRule?.expression?.takeIf(String::isNotBlank)?.let { put("reminderRule", it) }
-                                    if (todo.recurringTemplateId != null) {
-                                        put("recurringTemplateId", todo.recurringTemplateId)
-                                    }
-                                    if (todo.recurringOccurrenceDate != null) {
-                                        put("recurringOccurrenceDate", todo.recurringOccurrenceDate.toStorageString())
-                                    }
-                                },
-                            )
-                        }
-                    },
-                )
-                put(
-                    "recurringTemplates",
-                    JSONArray().apply {
-                        recurringTemplates.value.forEach { template ->
-                            put(
-                                JSONObject().apply {
-                                    put("id", template.id)
-                                    put("title", template.title)
-                                    put("description", template.description)
-                                    put("category", categoryName(template.categoryId))
-                                    put("repeatStartDate", template.repeatStartDate.toStorageString())
-                                    put("repeatEndDate", template.repeatEndDate.toStorageString())
-                                    put("repeatType", template.repeatType)
-                                    put("weeklyDays", template.weeklyDays)
-                                    put("monthlyDay", template.monthlyDay)
-                                    put("periodLengthDays", template.periodLengthDays)
-                                    if (template.lastGeneratedUntil != null) {
-                                        put("lastGeneratedUntil", template.lastGeneratedUntil.toStorageString())
-                                    }
-                                },
-                            )
-                        }
-                    },
-                )
-            }
-
-        return root.toString(4)
-    }
-
-    suspend fun importFromJson(jsonString: String): Int = try {
-        val root = JSONObject(jsonString)
-        val importedCategories = root.optJSONArray("categories")
-        val importedTemplates = root.optJSONArray("recurringTemplates")
-        val importedTodos = root.optJSONArray("todos")
-        val existingKeys = todos.value.mapTo(linkedSetOf()) { todo -> todo.toImportKey(::categoryName) }
-        val templateIdMap = mutableMapOf<Long, Long>()
-        var addedCount = 0
-
-        database.withTransaction {
-            if (importedCategories != null) {
-                val existingCategoryNames = categoryDao.getCategoriesSnapshot().mapTo(mutableSetOf(), Category::name)
-                var nextSortOrder = (categoryDao.getCategoriesSnapshot().maxOfOrNull { it.sortOrder } ?: -1) + 1
-                for (index in 0 until importedCategories.length()) {
-                    val raw = importedCategories.get(index)
-                    val name = when (raw) {
-                        is JSONObject -> raw.optString("name", "")
-                        else -> raw.toString()
-                    }.trim()
-                    if (name.isNotBlank() && existingCategoryNames.add(name)) {
-                        val sortOrder = (raw as? JSONObject)?.optInt("sortOrder", nextSortOrder) ?: nextSortOrder
-                        categoryDao.insertCategory(Category(name = name, sortOrder = sortOrder).withSyncMetadata())
-                        nextSortOrder = maxOf(nextSortOrder, sortOrder + 1)
-                    }
-                }
-            }
-
-            val categoryIdsByName = categoryDao.getCategoriesSnapshot().associate { it.name to it.id }
-
-            if (importedTemplates != null) {
-                val existingTemplates = recurringTemplateDao.getTemplatesSnapshot()
-                val existingTemplateIdsByKey =
-                    existingTemplates.associate { template -> template.toImportKey(::categoryName) to template.id }
-
-                for (index in 0 until importedTemplates.length()) {
-                    val source = importedTemplates.getJSONObject(index)
-                    val originalId = source.optLong("id", 0L)
-                    val template = source.toRecurringTemplate(categoryIdsByName).normalized()
-                    val existingId = existingTemplateIdsByKey[template.toImportKey(::categoryName)]
-                    val mappedId = existingId ?: recurringTemplateDao.insertTemplate(template.copy(id = 0).withSyncMetadata())
-                    if (originalId > 0L) {
-                        templateIdMap[originalId] = mappedId
-                    }
-                }
-            }
-
-            if (importedTodos != null) {
-                for (index in 0 until importedTodos.length()) {
-                    val item = importedTodos.getJSONObject(index).toTodoItem(templateIdMap, categoryIdsByName).normalized()
-                    val key = item.toImportKey(::categoryName)
-                    if (existingKeys.add(key)) {
-                        todoDao.insertTodo(item.withSyncMetadata())
-                        addedCount++
-                    }
-                }
-            }
-        }
-
-        syncRecurringSchedulesForDatabase(database)
-        uploadDirtyChanges()
-
-        addedCount
-    } catch (_: Exception) {
-        -1
-    }
 }
-
-private fun JSONObject.toTodoItem(
-    templateIdMap: Map<Long, Long> = emptyMap(),
-    categoryIdsByName: Map<String, Long> = emptyMap(),
-): TodoItem {
-    val importedTemplateId = if (has("recurringTemplateId")) optLong("recurringTemplateId", 0L) else 0L
-    val mappedTemplateId = templateIdMap[importedTemplateId]
-    val occurrenceDate = optString("recurringOccurrenceDate", "")
-
-    return TodoItem(
-        title = getString("title"),
-        description = optString("description", ""),
-        categoryId = categoryIdsByName[optString("category", "").trim()],
-        startDate = AppDate.fromStorageString(getString("startDate")),
-        endDate = AppDate.fromStorageString(getString("endDate")),
-        isCompleted = optBoolean("isCompleted", false),
-        recurringTemplateId = mappedTemplateId,
-        recurringOccurrenceDate = occurrenceDate.takeIf(String::isNotBlank)?.let(AppDate::fromStorageString),
-        scheduleType = ScheduleType.entries.firstOrNull { it.name == optString("scheduleType", ScheduleType.PERIODIC_TASK.name) } ?: ScheduleType.PERIODIC_TASK,
-        displayPolicy = DisplayPolicy.entries.firstOrNull {
-            it.name == optString("displayPolicy", DisplayPolicy.RANGE_ON_CALENDAR.name)
-        } ?: DisplayPolicy.RANGE_ON_CALENDAR,
-        status = ScheduleStatus.entries.firstOrNull { it.name == optString("status", ScheduleStatus.ACTIVE.name) } ?: ScheduleStatus.ACTIVE,
-        priority = Priority.entries.firstOrNull { it.name == optString("priority", Priority.NORMAL.name) } ?: Priority.NORMAL,
-        originalText = optString("originalText", "").takeIf(String::isNotBlank),
-        recurrenceRule = optString("recurrenceRule", "").takeIf(String::isNotBlank)?.let(::RecurrenceRule),
-        reminderRule = optString("reminderRule", "").takeIf(String::isNotBlank)?.let(::ReminderRule),
-        completionMode = CompletionMode.entries.firstOrNull { it.name == optString("completionMode", CompletionMode.CHECK.name) } ?: CompletionMode.CHECK,
-    )
-}
-
-private fun JSONObject.toRecurringTemplate(categoryIdsByName: Map<String, Long> = emptyMap()): RecurringTemplate = RecurringTemplate(
-    title = getString("title"),
-    description = optString("description", ""),
-    categoryId = categoryIdsByName[optString("category", "").trim()],
-    repeatStartDate = AppDate.fromStorageString(getString("repeatStartDate")),
-    repeatEndDate = AppDate.fromStorageString(getString("repeatEndDate")),
-    repeatType = optString("repeatType", RecurrenceTypes.DAILY),
-    weeklyDays = optString("weeklyDays", ""),
-    monthlyDay = optInt("monthlyDay", 1),
-    periodLengthDays = optInt("periodLengthDays", 1),
-    lastGeneratedUntil = optString("lastGeneratedUntil", "")
-        .takeIf(String::isNotBlank)
-        ?.let(AppDate::fromStorageString),
-)
 
 private fun TodoItem.normalized(): TodoItem = copy(
     title = title.trim(),
@@ -870,7 +658,6 @@ private fun TodoItem.toRemoteTodo(
     completed = isCompleted,
     recurringTemplateId = recurringTemplateId?.let { templateRemoteIdsByLocalId[it] }.orEmpty(),
     recurringOccurrenceDate = recurringOccurrenceDate?.toStorageString().orEmpty(),
-    scheduleType = scheduleType.name,
     displayPolicy = displayPolicy.name,
     status = status.name,
     priority = priority.name,
@@ -907,24 +694,3 @@ private fun SyncPayload.isEmpty(): Boolean = categories.isEmpty() && todos.isEmp
 private fun SyncPayload.summary(): String = "categories=${categories.size}, todos=${todos.size}, recurringTemplates=${recurringTemplates.size}"
 
 private fun nowIso(): String = Instant.now().toString()
-
-private fun TodoItem.toImportKey(categoryNameForId: (Long?) -> String): TodoImportKey = TodoImportKey(
-    title = title,
-    description = description,
-    categoryName = categoryNameForId(categoryId),
-    startDate = startDate,
-    endDate = endDate,
-    isCompleted = isCompleted,
-)
-
-private fun RecurringTemplate.toImportKey(categoryNameForId: (Long?) -> String): RecurringTemplateImportKey = RecurringTemplateImportKey(
-    title = title,
-    description = description,
-    categoryName = categoryNameForId(categoryId),
-    repeatStartDate = repeatStartDate,
-    repeatEndDate = repeatEndDate,
-    repeatType = repeatType,
-    weeklyDays = normalizedWeeklyDays(),
-    monthlyDay = monthlyDay,
-    periodLengthDays = periodLengthDays,
-)
