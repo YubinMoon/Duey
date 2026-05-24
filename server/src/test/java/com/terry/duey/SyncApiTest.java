@@ -95,7 +95,7 @@ class SyncApiTest {
                                               "startDate": "2026-05-05",
                                               "endDate": "2026-05-06",
                                               "completed": false,
-                                              "scheduleType": "ROUTINE",
+                                              "displayPolicy": "DATE_RANGE",
                                               "status": "ACTIVE",
                                               "priority": "HIGH",
                                               "originalText": "homework every day",
@@ -114,7 +114,7 @@ class SyncApiTest {
                 .andExpect(jsonPath("$.baseCursor").value("2026-05-05T00:00:00Z"))
                 .andExpect(jsonPath("$.categories[0].name").value("school"))
                 .andExpect(jsonPath("$.todos[0].title").value("homework"))
-                .andExpect(jsonPath("$.todos[0].scheduleType").value("ROUTINE"))
+                .andExpect(jsonPath("$.todos[0].displayPolicy").value("DATE_RANGE"))
                 .andExpect(jsonPath("$.todos[0].priority").value("HIGH"))
                 .andExpect(jsonPath("$.todos[0].recurrenceRule").value("RRULE:FREQ=DAILY"));
 
@@ -122,7 +122,7 @@ class SyncApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.categories[0].id").value("category-1"))
                 .andExpect(jsonPath("$.todos[0].id").value("todo-1"))
-                .andExpect(jsonPath("$.todos[0].scheduleType").value("ROUTINE"))
+                .andExpect(jsonPath("$.todos[0].displayPolicy").value("DATE_RANGE"))
                 .andExpect(jsonPath("$.todos[0].priority").value("HIGH"));
     }
 

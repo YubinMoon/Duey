@@ -67,7 +67,6 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.terry.duey.model.AppDate
 import com.terry.duey.model.DisplayPolicy
-import com.terry.duey.model.ScheduleType
 import com.terry.duey.model.TodoItem
 import com.terry.duey.ui.theme.MyTodoTheme
 import com.terry.duey.ui.theme.SaturdayBlue
@@ -78,7 +77,6 @@ import java.util.Calendar
 @Composable
 fun ScheduleScreen(
     viewModel: TodoViewModel,
-    onCreateSchedule: (ScheduleType) -> Unit = {},
 ) {
     val today = remember { AppDate.today() }
     val todos by viewModel.todos.collectAsStateWithLifecycle()
@@ -104,7 +102,6 @@ fun ScheduleScreen(
         today = today,
         todos = todos,
         onOpenTodoDetail = { detailTodoId = it.id },
-        onCreateSchedule = onCreateSchedule,
     )
 }
 
@@ -113,7 +110,6 @@ private fun ScheduleContent(
     today: AppDate,
     todos: List<TodoItem>,
     onOpenTodoDetail: (TodoItem) -> Unit,
-    onCreateSchedule: (ScheduleType) -> Unit,
 ) {
     var selectedDate by remember { mutableStateOf(today) }
     var calYear by remember { mutableIntStateOf(today.year) }
@@ -131,8 +127,8 @@ private fun ScheduleContent(
 
             // We only care about the range visible in the current view (roughly 1 month +/- a few days)
             // A simple approach is to calculate for all todos that overlap with the current year/month
-                todos.forEach { todo ->
-                    if (!todo.isCompleted && todo.displayPolicy != DisplayPolicy.TODAY_ONLY_UNTIL_COMPLETE) {
+            todos.forEach { todo ->
+                if (!todo.isCompleted && todo.displayPolicy != DisplayPolicy.ALWAYS_UNTIL_COMPLETE) {
                     var d = todo.startDate
                     while (d <= todo.endDate) {
                         // Only store counts for the current context to keep map small
@@ -178,14 +174,6 @@ private fun ScheduleContent(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TextButton(onClick = { onCreateSchedule(ScheduleType.EVENT) }) { Text("이벤트 추가") }
-                TextButton(onClick = { onCreateSchedule(ScheduleType.REMINDER) }) { Text("리마인더") }
-            }
-            Spacer(Modifier.height(4.dp))
 
             Column(
                 modifier = Modifier
@@ -290,7 +278,7 @@ private fun ScheduleContent(
 
                                     val isInRange =
                                         currentSelectedTodo?.let {
-                                            it.displayPolicy != DisplayPolicy.TODAY_ONLY_UNTIL_COMPLETE &&
+                                            it.displayPolicy != DisplayPolicy.ALWAYS_UNTIL_COMPLETE &&
                                                 date >= it.startDate &&
                                                 date <= it.endDate
                                         }
@@ -333,7 +321,7 @@ private fun ScheduleContent(
                 val dayTodos by remember(selectedDate, todos) {
                     derivedStateOf {
                         todos.filter {
-                            it.displayPolicy != DisplayPolicy.TODAY_ONLY_UNTIL_COMPLETE &&
+                            it.displayPolicy != DisplayPolicy.ALWAYS_UNTIL_COMPLETE &&
                                 it.startDate <= selectedDate &&
                                 selectedDate <= it.endDate
                         }
@@ -511,7 +499,7 @@ private fun ScheduleListItem(
                     color = if (todo.isCompleted) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) else MaterialTheme.colorScheme.onSurface,
                 )
                 Spacer(Modifier.width(6.dp))
-                ScheduleTypeChip(type = todo.scheduleType)
+                DisplayPolicyChip(policy = todo.displayPolicy)
             }
             if (todo.description.isNotBlank()) {
                 Text(
@@ -796,7 +784,6 @@ private fun ScheduleScreenPreview() {
             today = today,
             todos = todos,
             onOpenTodoDetail = {},
-            onCreateSchedule = {},
         )
     }
 }

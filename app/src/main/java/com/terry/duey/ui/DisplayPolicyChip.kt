@@ -7,17 +7,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.terry.duey.model.ScheduleType
+import com.terry.duey.model.DisplayPolicy
 
 @Composable
-fun ScheduleTypeChip(type: ScheduleType, modifier: Modifier = Modifier) {
+fun DisplayPolicyChip(policy: DisplayPolicy, modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
         color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
         shape = MaterialTheme.shapes.small,
     ) {
         Text(
-            text = typeLabel(type),
+            text = displayPolicyChipLabel(policy),
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -25,14 +25,12 @@ fun ScheduleTypeChip(type: ScheduleType, modifier: Modifier = Modifier) {
     }
 }
 
-fun typeLabel(type: ScheduleType): String = when (type) {
-    ScheduleType.EVENT -> "이벤트"
-    ScheduleType.DEADLINE -> "마감"
-    ScheduleType.ROUTINE -> "루틴"
-    ScheduleType.CONDITIONAL_ROUTINE -> "조건부"
-    ScheduleType.PERIODIC_TASK -> "기간 작업"
-    ScheduleType.PROJECT_TASK -> "프로젝트"
-    ScheduleType.REMINDER -> "리마인더"
-    ScheduleType.MAINTENANCE -> "유지보수"
-    ScheduleType.OPEN_ENDED_TASK -> "상시 오늘할일"
+fun displayPolicyLabel(policy: DisplayPolicy): String = when (policy) {
+    DisplayPolicy.DATE_RANGE -> "시작/종료 기간동안 표시"
+    DisplayPolicy.ALWAYS_UNTIL_COMPLETE -> "완료 전까지 표시"
+}
+
+private fun displayPolicyChipLabel(policy: DisplayPolicy): String = when (policy) {
+    DisplayPolicy.DATE_RANGE -> "기간 표시"
+    DisplayPolicy.ALWAYS_UNTIL_COMPLETE -> "완료 전까지"
 }

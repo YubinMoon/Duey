@@ -37,7 +37,7 @@ class ScheduleAiPromptFactoryTest {
                                         false,
                                         null,
                                         null,
-                                        "PERIODIC_TASK",
+                                        "DATE_RANGE",
                                         "ACTIVE",
                                         "NORMAL",
                                         null,

@@ -3,11 +3,11 @@ package com.terry.duey.ai
 import com.terry.duey.BuildConfig
 import com.terry.duey.model.AppDate
 import com.terry.duey.model.CompletionMode
+import com.terry.duey.model.DisplayPolicy
 import com.terry.duey.model.Priority
 import com.terry.duey.model.RecurrenceRule
 import com.terry.duey.model.ReminderRule
 import com.terry.duey.model.ScheduleStatus
-import com.terry.duey.model.ScheduleType
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.OutputStreamWriter
@@ -23,7 +23,7 @@ data class ParsedScheduleDraft(
     val category: String,
     val startDate: AppDate,
     val endDate: AppDate,
-    val scheduleType: ScheduleType,
+    val displayPolicy: DisplayPolicy,
     val status: ScheduleStatus,
     val priority: Priority,
     val completionMode: CompletionMode,
@@ -97,8 +97,8 @@ class ScheduleVoiceParser {
                     json.optString("endDate", json.optString("end_date", "")),
                     start,
                 ).let { if (it < start) start else it },
-                scheduleType = parseScheduleType(
-                    json.optString("scheduleType", json.optString("schedule_type", "")),
+                displayPolicy = parseDisplayPolicy(
+                    json.optString("displayPolicy", json.optString("display_policy", "")),
                 ),
                 status = parseScheduleStatus(
                     json.optString("status", json.optString("schedule_status", "")),
@@ -119,9 +119,9 @@ class ScheduleVoiceParser {
         }
     }
 
-    private fun parseScheduleType(raw: String): ScheduleType = runCatching {
-        ScheduleType.valueOf(raw.trim().uppercase())
-    }.getOrDefault(ScheduleType.PERIODIC_TASK)
+    private fun parseDisplayPolicy(raw: String): DisplayPolicy = runCatching {
+        DisplayPolicy.valueOf(raw.trim().uppercase())
+    }.getOrDefault(DisplayPolicy.DATE_RANGE)
 
     private fun parseScheduleStatus(raw: String): ScheduleStatus = runCatching {
         ScheduleStatus.valueOf(raw.trim().uppercase())

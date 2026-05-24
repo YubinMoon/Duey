@@ -30,7 +30,6 @@ public record SyncPayload(
             boolean completed,
             String recurringTemplateId,
             String recurringOccurrenceDate,
-            String scheduleType,
             String displayPolicy,
             String status,
             String priority,
