@@ -54,6 +54,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -424,6 +426,8 @@ private fun NewScheduleContent(
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
+                        disabledContainerColor = MaterialTheme.colorScheme.primary,
+                        disabledContentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                 ) {
                     Text("일정 저장하기", style = MaterialTheme.typography.titleMedium)
@@ -1353,29 +1357,34 @@ private fun NewScheduleScreenPreview() {
 @Composable
 private fun DisplayPolicySelectorRow(selectedPolicy: DisplayPolicy, onSelected: (DisplayPolicy) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
-    BaselineSelectRow(
-        label = "표시 방식",
-        value = displayPolicyLabel(selectedPolicy),
-        icon = {},
-        onClick = { expanded = true },
-    )
-    if (expanded) {
-        AlertDialog(
-            onDismissRequest = { expanded = false },
-            confirmButton = {},
-            title = { Text("표시 방식 선택") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    DisplayPolicy.entries.forEach { policy ->
-                        TextButton(onClick = {
-                            onSelected(policy)
-                            expanded = false
-                        }) {
-                            Text(displayPolicyLabel(policy))
-                        }
-                    }
-                }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        BaselineSelectRow(
+            label = "관리 방식",
+            value = displayPolicyLabel(selectedPolicy),
+            icon = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.List,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
             },
+            onClick = { expanded = true },
         )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.fillMaxWidth(0.9f),
+        ) {
+            DisplayPolicy.entries.forEach { policy ->
+                DropdownMenuItem(
+                    text = { Text(displayPolicyLabel(policy)) },
+                    onClick = {
+                        onSelected(policy)
+                        expanded = false
+                    },
+                )
+            }
+        }
     }
 }

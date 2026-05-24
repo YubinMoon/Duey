@@ -26,11 +26,11 @@ fun DisplayPolicyChip(policy: DisplayPolicy, modifier: Modifier = Modifier) {
 }
 
 fun displayPolicyLabel(policy: DisplayPolicy): String = when (policy) {
-    DisplayPolicy.DATE_RANGE -> "시작/종료 기간동안 표시"
-    DisplayPolicy.ALWAYS_UNTIL_COMPLETE -> "완료 전까지 표시"
+    DisplayPolicy.DATE_RANGE -> "기간 일정"
+    DisplayPolicy.ALWAYS_UNTIL_COMPLETE -> "완료 일정"
 }
 
 private fun displayPolicyChipLabel(policy: DisplayPolicy): String = when (policy) {
-    DisplayPolicy.DATE_RANGE -> "기간 표시"
-    DisplayPolicy.ALWAYS_UNTIL_COMPLETE -> "완료 전까지"
+    DisplayPolicy.DATE_RANGE -> "기간 일정"
+    DisplayPolicy.ALWAYS_UNTIL_COMPLETE -> "완료 일정"
 }
