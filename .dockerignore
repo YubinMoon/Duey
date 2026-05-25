@@ -1,0 +1,10 @@
+.git
+.gradle
+.kotlin
+app/build
+server/build/*
+!server/build/libs/
+!server/build/libs/*.jar
+local.properties
+**/local.properties
+server/.env.stage

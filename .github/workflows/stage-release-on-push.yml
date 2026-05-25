@@ -1,0 +1,103 @@
+name: Stage APK Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - stage
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release-stage:
+    runs-on: ubuntu-latest
+    env:
+      REPO: ${{ github.repository }}
+      ORG_GRADLE_PROJECT_GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
+      ORG_GRADLE_PROJECT_STAGE_SERVER_BASE_URL: ${{ vars.STAGE_SERVER_BASE_URL }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Validate stage app configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${ORG_GRADLE_PROJECT_STAGE_SERVER_BASE_URL}" ]; then
+            echo "Repository variable STAGE_SERVER_BASE_URL is required for stage app builds."
+            exit 1
+          fi
+          if [ -z "${ORG_GRADLE_PROJECT_GOOGLE_WEB_CLIENT_ID}" ]; then
+            echo "Repository variable GOOGLE_WEB_CLIENT_ID is required for stage Google sign-in."
+            exit 1
+          fi
+
+      - name: Resolve app version
+        id: app_version
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION_NAME=$(sed -n 's/^val appVersionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)
+          IFS='.' read -r MAJOR MINOR PATCH <<< "${VERSION_NAME}"
+          VERSION_CODE=$((MAJOR * 1000000 + MINOR * 1000 + PATCH))
+          TAG="v${VERSION_NAME}-stage"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Check existing stage release
+        id: existing_release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.app_version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          STATUS=$(curl -sS -o /tmp/release.json -w "%{http_code}" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${REPO}/releases/tags/${TAG}")
+          if [ "${STATUS}" = "200" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif [ "${STATUS}" = "404" ]; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          else
+            cat /tmp/release.json
+            exit 1
+          fi
+
+      - name: Build stage APK
+        if: steps.existing_release.outputs.exists != 'true'
+        run: ./gradlew :app:assembleStage
+
+      - name: Prepare stage APK asset
+        if: steps.existing_release.outputs.exists != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp app/build/outputs/apk/stage/*.apk "duey-stage-${{ steps.app_version.outputs.version_name }}.apk"
+
+      - name: Publish GitHub pre-release
+        if: steps.existing_release.outputs.exists != 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.app_version.outputs.tag }}
+          name: Duey ${{ steps.app_version.outputs.version_name }} Stage
+          prerelease: true
+          make_latest: false
+          files: duey-stage-${{ steps.app_version.outputs.version_name }}.apk
+          body: |
+            Automated stage release.
+            - versionCode: ${{ steps.app_version.outputs.version_code }}
+            - versionName: ${{ steps.app_version.outputs.version_name }}
+            - commit: ${{ github.sha }}

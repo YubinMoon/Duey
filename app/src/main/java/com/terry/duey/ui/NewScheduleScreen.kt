@@ -1,5 +1,13 @@
 package com.terry.duey.ui
 
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.media.MediaRecorder
+import android.os.Build
+import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -10,7 +18,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,21 +34,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,43 +65,118 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.Popup
+import androidx.core.content.ContextCompat
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.terry.duey.BuildConfig
 import com.terry.duey.model.AppDate
+import com.terry.duey.model.Category
+import com.terry.duey.model.DisplayPolicy
 import com.terry.duey.model.TodoItem
 import com.terry.duey.ui.theme.MyTodoTheme
 import com.terry.duey.ui.theme.SaturdayBlue
 import com.terry.duey.ui.theme.SundayRed
 import com.terry.duey.viewmodel.TodoViewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Calendar
+import kotlin.math.PI
+import kotlin.math.log10
+import kotlin.math.sin
+import androidx.compose.ui.semantics.testTag as semanticsTestTag
 
 @Composable
-fun NewScheduleScreen(viewModel: TodoViewModel, onSaved: () -> Unit = {}) {
-    val categories by viewModel.categories.collectAsStateWithLifecycle()
-
+fun NewScheduleScreen(
+    viewModel: TodoViewModel,
+    onSaved: () -> Unit = {},
+) {
     var title by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("기본") }
+    var categoryId by remember { mutableStateOf<Long?>(null) }
+    var displayPolicy by remember { mutableStateOf(DisplayPolicy.DATE_RANGE) }
 
     var startDate by remember { mutableStateOf(AppDate.today()) }
     var endDate by remember { mutableStateOf(AppDate.today()) }
 
     var showRangePicker by remember { mutableStateOf(false) }
-    var showCategorySelect by remember { mutableStateOf(false) }
-    val scrollState = rememberScrollState()
+    val voiceState by viewModel.voiceInputState.collectAsStateWithLifecycle()
+    val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
+    val categories by viewModel.categories.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val voiceRecorder = remember { HoldVoiceRecorder() }
+    var isRecordingVoice by remember { mutableStateOf(false) }
+    var voiceButtonState by remember { mutableStateOf<VoiceButtonState>(VoiceButtonState.Idle) }
+    val voiceLevels = remember { mutableStateListOf<Float>() }
+    val permissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!granted) viewModel.clearVoiceInputState()
+        }
+    DisposableEffect(Unit) {
+        onDispose {
+            voiceRecorder.cancel()
+        }
+    }
+
+    LaunchedEffect(isRecordingVoice) {
+        while (isRecordingVoice) {
+            val level = voiceRecorder.currentLevel()
+            if (voiceLevels.size >= VOICE_LEVEL_COUNT) {
+                voiceLevels.removeAt(0)
+            }
+            voiceLevels.add(level)
+            delay(80)
+        }
+    }
+
+    LaunchedEffect(voiceState) {
+        if (voiceState is TodoViewModel.VoiceInputUiState.DraftReady) {
+            val draft = (voiceState as TodoViewModel.VoiceInputUiState.DraftReady).draft
+            title = draft.title
+            description = draft.description
+            categoryId = viewModel.categoryIdForName(draft.category)
+            startDate = draft.startDate
+            endDate = draft.endDate
+            displayPolicy = draft.displayPolicy
+        }
+    }
 
     if (showRangePicker) {
         RangeDatePickerDialog(
@@ -96,194 +191,717 @@ fun NewScheduleScreen(viewModel: TodoViewModel, onSaved: () -> Unit = {}) {
         )
     }
 
-    if (showCategorySelect) {
-        CategorySelectionDialog(
-            viewModel = viewModel,
-            selectedCategory = category,
-            onCategorySelected = {
-                category = it
-                showCategorySelect = false
-            },
-            onDismiss = { showCategorySelect = false },
+    NewScheduleContent(
+        title = title,
+        onTitleChange = { title = it },
+        description = description,
+        onDescriptionChange = { description = it },
+        categories = categories,
+        selectedCategoryId = categoryId,
+        selectedDisplayPolicy = displayPolicy,
+        onCategorySelected = { categoryId = it },
+        onDisplayPolicySelected = { displayPolicy = it },
+        onCategoryAdded = viewModel::addCategory,
+        startDate = startDate,
+        endDate = endDate,
+        voiceState = voiceState,
+        isLoggedIn = isLoggedIn,
+        isRecordingVoice = isRecordingVoice,
+        voiceButtonState = voiceButtonState,
+        voiceLevels = voiceLevels,
+        onRangeClick = { showRangePicker = true },
+        onSave = {
+            viewModel.addTodo(
+                TodoItem(
+                    title = title.trim(),
+                    description = description.trim(),
+                    categoryId = categoryId,
+                    displayPolicy = displayPolicy,
+                    status = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.status
+                        ?: com.terry.duey.model.ScheduleStatus.ACTIVE,
+                    priority = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.priority
+                        ?: com.terry.duey.model.Priority.NORMAL,
+                    completionMode = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.completionMode
+                        ?: com.terry.duey.model.CompletionMode.CHECK,
+                    originalText = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.originalText,
+                    recurrenceRule = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.recurrenceRule,
+                    reminderRule = (voiceState as? TodoViewModel.VoiceInputUiState.DraftReady)?.draft?.reminderRule,
+                    startDate = startDate,
+                    endDate = endDate,
+                ),
+            )
+            onSaved()
+        },
+        onVoiceStateChange = { voiceButtonState = it },
+        onLoginClick = {
+            coroutineScope.launch {
+                val idToken = requestGoogleIdToken(credentialManager, context)
+                viewModel.signInWithGoogle(idToken)
+            }
+        },
+        onVoiceStart = voiceStart@{
+            if (!isLoggedIn) return@voiceStart false
+            val isVoiceButtonEnabled = voiceState !is TodoViewModel.VoiceInputUiState.Processing
+            if (!isVoiceButtonEnabled) return@voiceStart false
+            val hasPermission = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!hasPermission) {
+                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                return@voiceStart false
+            }
+
+            voiceLevels.clear()
+            repeat(VOICE_LEVEL_COUNT) {
+                voiceLevels.add(0.08f)
+            }
+            if (!voiceRecorder.start(context)) {
+                isRecordingVoice = false
+                viewModel.clearVoiceInputState()
+                return@voiceStart false
+            }
+            isRecordingVoice = true
+            true
+        },
+        onVoiceSubmit = {
+            isRecordingVoice = false
+            val recording = voiceRecorder.stop()
+            if (recording != null && recording.durationMillis >= MIN_VOICE_RECORD_MILLIS) {
+                viewModel.submitVoiceAudio(recording.file.readBytes(), recording.mimeType)
+            } else {
+                viewModel.clearVoiceInputState()
+            }
+            recording?.file?.delete()
+        },
+        onVoiceCancel = {
+            isRecordingVoice = false
+            voiceRecorder.cancel()
+            viewModel.clearVoiceInputState()
+        },
+    )
+
+    if (voiceState is TodoViewModel.VoiceInputUiState.Error) {
+        AlertDialog(
+            onDismissRequest = viewModel::clearVoiceInputState,
+            confirmButton = { TextButton(onClick = viewModel::clearVoiceInputState) { Text("확인") } },
+            title = { Text("음성 입력 오류") },
+            text = { Text((voiceState as TodoViewModel.VoiceInputUiState.Error).message) },
         )
     }
+}
+
+@Composable
+private fun NewScheduleContent(
+    title: String,
+    onTitleChange: (String) -> Unit,
+    description: String,
+    onDescriptionChange: (String) -> Unit,
+    categories: List<com.terry.duey.model.Category>,
+    selectedCategoryId: Long?,
+    onCategorySelected: (Long?) -> Unit,
+    selectedDisplayPolicy: DisplayPolicy,
+    onDisplayPolicySelected: (DisplayPolicy) -> Unit,
+    onCategoryAdded: (String, (com.terry.duey.model.Category) -> Unit) -> Unit,
+    startDate: AppDate,
+    endDate: AppDate,
+    voiceState: TodoViewModel.VoiceInputUiState,
+    isLoggedIn: Boolean,
+    isRecordingVoice: Boolean,
+    voiceButtonState: VoiceButtonState,
+    voiceLevels: List<Float>,
+    onRangeClick: () -> Unit,
+    onSave: () -> Unit,
+    onVoiceStateChange: (VoiceButtonState) -> Unit,
+    onLoginClick: () -> Unit,
+    onVoiceStart: () -> Boolean,
+    onVoiceSubmit: () -> Unit,
+    onVoiceCancel: () -> Unit,
+) {
+    val scrollState = rememberScrollState()
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 20.dp)
                 .imePadding(),
         ) {
             Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(scrollState),
+                    .fillMaxSize()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 20.dp),
             ) {
-                Spacer(Modifier.height(16.dp))
-                Text(
-                    text = "새 일정 만들기",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "새 일정 만들기",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
 
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(18.dp),
+                        .background(
+                            MaterialTheme.colorScheme.surface,
+                            RoundedCornerShape(18.dp),
                         )
                         .padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    // 제목 입력
-                    Column {
-                        Text(
-                            "제목",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-                        )
-                        OutlinedTextField(
-                            value = title,
-                            onValueChange = { title = it },
-                            placeholder = { Text("무엇을 해야 하나요?") },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            singleLine = true,
-                        )
-                    }
+                    BaselineTextInput(
+                        label = "제목",
+                        value = title,
+                        onValueChange = onTitleChange,
+                        placeholder = "무엇을 해야 하나요?",
+                        modifier = Modifier.testTag("new_schedule_title"),
+                        singleLine = true,
+                    )
 
-                    // 설명 입력
-                    Column {
-                        Text(
-                            "설명",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-                        )
-                        OutlinedTextField(
-                            value = description,
-                            onValueChange = { description = it },
-                            placeholder = { Text("상세한 내용을 적어주세요 (선택)") },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                            minLines = 1,
-                            maxLines = 5,
-                        )
-                    }
+                    BaselineSelectRow(
+                        label = "기간",
+                        value = "$startDate ~ $endDate",
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Filled.DateRange,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        onClick = onRangeClick,
+                    )
 
-                    // 카테고리 선택
-                    Column {
-                        Text(
-                            "카테고리",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                .clickable { showCategorySelect = true }
-                                .padding(16.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = category,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.List,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                    }
+                    DisplayPolicySelectorRow(
+                        selectedPolicy = selectedDisplayPolicy,
+                        onSelected = onDisplayPolicySelected,
+                    )
 
-                    // 기간 선택
-                    Column {
-                        Text(
-                            "기간",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                .clickable { showRangePicker = true }
-                                .padding(16.dp),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "$startDate ~ $endDate",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Icon(
-                                    imageVector = Icons.Filled.DateRange,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
+                    CategorySelectorRow(
+                        label = "카테고리",
+                        categories = categories,
+                        selectedCategoryId = selectedCategoryId,
+                        onCategorySelected = onCategorySelected,
+                        onCategoryAdded = onCategoryAdded,
+                    )
+
+                    BaselineTextInput(
+                        label = "설명",
+                        value = description,
+                        onValueChange = onDescriptionChange,
+                        placeholder = "상세한 내용을 적어주세요 (선택)",
+                        minLines = 1,
+                        maxLines = 5,
+                    )
+                }
+                Spacer(Modifier.height(86.dp))
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = onSave,
+                    modifier = Modifier
+                        .width(168.dp)
+                        .height(48.dp)
+                        .testTag("new_schedule_save"),
+                    shape = RoundedCornerShape(100),
+                    enabled = title.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                ) {
+                    Text("일정 저장하기", style = MaterialTheme.typography.titleMedium)
+                }
+                VoiceRecordButton(
+                    voiceState = voiceState,
+                    isLoggedIn = isLoggedIn,
+                    buttonState = voiceButtonState,
+                    onButtonStateChange = onVoiceStateChange,
+                    onVoiceStart = onVoiceStart,
+                    onVoiceSubmit = onVoiceSubmit,
+                    onVoiceCancel = onVoiceCancel,
+                )
+                if (!isLoggedIn) {
+                    TextButton(
+                        onClick = onLoginClick,
+                        modifier = Modifier.testTag("btn_google_login"),
+                    ) {
+                        Text("Google 로그인")
                     }
                 }
-                Spacer(Modifier.height(40.dp))
             }
+        }
+    }
 
-            Button(
-                onClick = {
-                    viewModel.addTodo(
-                        TodoItem(
-                            title = title.trim(),
-                            description = description.trim(),
-                            category = category,
-                            startDate = startDate,
-                            endDate = endDate,
-                        ),
-                    )
-                    onSaved()
-                },
+    if (isRecordingVoice) {
+        Popup(
+            alignment = Alignment.BottomCenter,
+            offset = IntOffset(0, 152),
+        ) {
+            VoiceRecordingOverlay(levels = voiceLevels)
+        }
+    }
+}
+
+private suspend fun requestGoogleIdToken(
+    credentialManager: CredentialManager,
+    context: Context,
+): String? {
+    if (BuildConfig.GOOGLE_WEB_CLIENT_ID.isBlank()) return null
+
+    val request = GetCredentialRequest.Builder()
+        .addCredentialOption(
+            GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+                .build(),
+        )
+        .build()
+
+    return try {
+        val credential = credentialManager.getCredential(
+            context = context,
+            request = request,
+        ).credential
+        if (credential is CustomCredential &&
+            credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+        ) {
+            GoogleIdTokenCredential.createFrom(credential.data).idToken
+        } else {
+            null
+        }
+    } catch (_: GetCredentialException) {
+        null
+    } catch (_: RuntimeException) {
+        null
+    }
+}
+
+@Composable
+private fun BaselineTextInput(
+    label: String,
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+    modifier: Modifier = Modifier,
+    singleLine: Boolean = false,
+    minLines: Int = 1,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    val baselineColor = if (isFocused) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    }
+    val baselineThickness = if (isFocused) 2.dp else 1.dp
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+        )
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier
+                .fillMaxWidth()
+                .onFocusChanged { it.isFocused },
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                color = MaterialTheme.colorScheme.onSurface,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            decorationBox = { innerTextField ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, end = 4.dp, bottom = 10.dp),
+                ) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+        )
+        HorizontalDivider(thickness = baselineThickness, color = baselineColor)
+    }
+}
+
+@Composable
+private fun BaselineSelectRow(
+    label: String,
+    value: String,
+    icon: @Composable () -> Unit,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val baselineColor = if (isPressed) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f)
+    }
+    val baselineThickness = if (isPressed) 2.dp else 1.dp
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(4.dp))
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                )
+                .padding(start = 4.dp, end = 4.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(12.dp))
+            icon()
+        }
+        HorizontalDivider(thickness = baselineThickness, color = baselineColor)
+    }
+}
+
+@Composable
+private fun VoiceRecordButton(
+    voiceState: TodoViewModel.VoiceInputUiState,
+    isLoggedIn: Boolean,
+    buttonState: VoiceButtonState,
+    onButtonStateChange: (VoiceButtonState) -> Unit,
+    onVoiceStart: () -> Boolean,
+    onVoiceSubmit: () -> Unit,
+    onVoiceCancel: () -> Unit,
+) {
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val isVoiceButtonEnabled = isLoggedIn && voiceState !is TodoViewModel.VoiceInputUiState.Processing
+    val radiusPx = with(density) { VOICE_BUTTON_RADIUS.toPx() }
+    val cancelThresholdPx = with(density) { VOICE_CANCEL_THRESHOLD.toPx() }
+    val cancelProgress = (buttonState as? VoiceButtonState.CancelPreview)?.progress ?: 0f
+    val cancelCircleSize =
+        VOICE_BUTTON_SIZE + (VOICE_CANCEL_VISUAL_MAX_SIZE * cancelProgress)
+    val cancelCircleAlpha = 0.12f + (0.5f * cancelProgress)
+    val activeColor = SundayRed
+
+    Box(
+        modifier = Modifier.size(VOICE_BUTTON_SIZE),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (buttonState is VoiceButtonState.CancelPreview) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp)
-                    .padding(bottom = 8.dp),
-                shape = RoundedCornerShape(100),
-                enabled = title.isNotBlank(),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-            ) {
-                Text("일정 저장하기", style = MaterialTheme.typography.titleMedium)
+                    .requiredSize(cancelCircleSize)
+                    .background(activeColor.copy(alpha = cancelCircleAlpha), CircleShape),
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .size(VOICE_BUTTON_SIZE)
+                .clip(CircleShape)
+                .background(
+                    when {
+                        buttonState != VoiceButtonState.Idle -> activeColor
+                        isVoiceButtonEnabled -> MaterialTheme.colorScheme.primary
+                        else -> MaterialTheme.colorScheme.surfaceVariant
+                    },
+                )
+                .semantics {
+                    semanticsTestTag = "btn_voice_add_schedule"
+                    if (!isVoiceButtonEnabled) {
+                        disabled()
+                    }
+                }
+                .pointerInput(voiceState, isLoggedIn) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val canStart = isLoggedIn && voiceState !is TodoViewModel.VoiceInputUiState.Processing
+                        if (!canStart || !onVoiceStart()) {
+                            return@awaitEachGesture
+                        }
+
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onButtonStateChange(VoiceButtonState.Recording)
+
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        var canceled = false
+                        var released = false
+
+                        while (!released && !canceled) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                                ?: event.changes.firstOrNull()
+
+                            if (change == null || !change.pressed) {
+                                released = true
+                            } else {
+                                val distance = (change.position - center).getDistance()
+                                if (distance >= cancelThresholdPx) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onVoiceCancel()
+                                    onButtonStateChange(VoiceButtonState.Idle)
+                                    canceled = true
+                                } else {
+                                    val progress =
+                                        ((distance - radiusPx) / (cancelThresholdPx - radiusPx)).coerceIn(
+                                            0f,
+                                            1f,
+                                        )
+                                    if (distance > radiusPx) {
+                                        onButtonStateChange(VoiceButtonState.CancelPreview(progress))
+                                    } else {
+                                        onButtonStateChange(VoiceButtonState.Recording)
+                                    }
+                                }
+                                change.consume()
+                            }
+                        }
+
+                        if (!canceled) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onVoiceSubmit()
+                            onButtonStateChange(VoiceButtonState.Idle)
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            when (buttonState) {
+                VoiceButtonState.Idle -> {
+                    Icon(
+                        Icons.Default.Mic,
+                        contentDescription = null,
+                        tint = if (isVoiceButtonEnabled) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
+
+                VoiceButtonState.Recording -> {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .background(
+                                MaterialTheme.colorScheme.onError,
+                                RoundedCornerShape(3.dp),
+                            ),
+                    )
+                }
+
+                is VoiceButtonState.CancelPreview -> {
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onError,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
             }
-            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+private sealed interface VoiceButtonState {
+    data object Idle : VoiceButtonState
+
+    data object Recording : VoiceButtonState
+
+    data class CancelPreview(val progress: Float) : VoiceButtonState
+}
+
+private const val VOICE_LEVEL_COUNT = 18
+private const val MIN_VOICE_RECORD_MILLIS = 500L
+private val VOICE_BUTTON_SIZE = 56.dp
+private val VOICE_BUTTON_RADIUS = 28.dp
+private val VOICE_CANCEL_THRESHOLD = 86.dp
+private val VOICE_CANCEL_VISUAL_MAX_SIZE = 86.dp
+
+private data class VoiceRecording(
+    val file: File,
+    val mimeType: String,
+    val durationMillis: Long,
+)
+
+private class HoldVoiceRecorder {
+    private var recorder: MediaRecorder? = null
+    private var outputFile: File? = null
+    private var startedAtMillis: Long = 0L
+
+    fun start(context: Context): Boolean {
+        cancel()
+        val file = File.createTempFile("duey_voice_", ".m4a", context.cacheDir)
+        val mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaRecorder(context)
+        } else {
+            @Suppress("DEPRECATION")
+            MediaRecorder()
+        }
+
+        return try {
+            mediaRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            mediaRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            mediaRecorder.setAudioSamplingRate(44_100)
+            mediaRecorder.setAudioEncodingBitRate(96_000)
+            mediaRecorder.setOutputFile(file.absolutePath)
+            mediaRecorder.prepare()
+            mediaRecorder.start()
+            recorder = mediaRecorder
+            outputFile = file
+            startedAtMillis = SystemClock.elapsedRealtime()
+            true
+        } catch (_: RuntimeException) {
+            mediaRecorder.release()
+            file.delete()
+            false
+        }
+    }
+
+    fun currentLevel(): Float {
+        val amplitude = try {
+            recorder?.maxAmplitude ?: 0
+        } catch (_: RuntimeException) {
+            0
+        }
+        if (amplitude <= 0) return 0.05f
+        val decibels = 20f * log10(amplitude / 32767f)
+        return ((decibels + 60f) / 60f).coerceIn(0.05f, 1f)
+    }
+
+    fun stop(): VoiceRecording? {
+        val mediaRecorder = recorder ?: return null
+        val file = outputFile ?: return null
+        val duration = SystemClock.elapsedRealtime() - startedAtMillis
+        recorder = null
+        outputFile = null
+        return try {
+            mediaRecorder.stop()
+            mediaRecorder.release()
+            VoiceRecording(file = file, mimeType = "audio/mp4", durationMillis = duration)
+        } catch (_: RuntimeException) {
+            mediaRecorder.release()
+            file.delete()
+            null
+        }
+    }
+
+    fun cancel() {
+        val mediaRecorder = recorder
+        val file = outputFile
+        recorder = null
+        outputFile = null
+        if (mediaRecorder != null) {
+            try {
+                mediaRecorder.stop()
+            } catch (_: RuntimeException) {
+            }
+            mediaRecorder.release()
+        }
+        file?.delete()
+    }
+}
+
+@Composable
+private fun VoiceRecordingOverlay(
+    levels: List<Float>,
+    modifier: Modifier = Modifier,
+) {
+    val inputLevel = levels.lastOrNull()?.coerceIn(0.05f, 1f) ?: 0.05f
+    val motionPhase = levels.size * 0.42f
+
+    Surface(
+        modifier = modifier
+            .width(236.dp)
+            .height(48.dp),
+        shape = RoundedCornerShape(980.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 8.dp,
+        shadowElevation = 8.dp,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "녹음 중",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f),
+                fontWeight = FontWeight.Bold,
+            )
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(VOICE_LEVEL_COUNT) { index ->
+                    val bandPosition = index / (VOICE_LEVEL_COUNT - 1f)
+                    val midBandLift = sin(bandPosition * PI).toFloat().coerceAtLeast(0f)
+                    val bandRipple = (sin((index * 1.71f) + motionPhase) + 1f) * 0.5f
+                    val level =
+                        (0.12f + inputLevel * (0.32f + midBandLift * 0.48f) + bandRipple * 0.18f).coerceIn(
+                            0.12f,
+                            1f,
+                        )
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height((5 + (23 * level)).dp)
+                            .clip(RoundedCornerShape(100))
+                            .background(MaterialTheme.colorScheme.primary),
+                    )
+                }
+            }
         }
     }
 }
@@ -553,18 +1171,20 @@ internal fun RangeDatePickerDialog(
                             Row(modifier = Modifier.fillMaxWidth()) {
                                 for (col in 0..6) {
                                     val dayNum = row * 7 + col - firstDay + 1
-                                    val isO = dayNum < 1 || dayNum > daysInM
+                                    val isO = dayNum !in 1..daysInM
                                     val date = when {
                                         dayNum < 1 -> AppDate(
                                             pY,
                                             pM,
                                             pDays + dayNum,
                                         )
+
                                         dayNum > daysInM -> AppDate(
                                             nY,
                                             nM,
                                             dayNum - daysInM,
                                         )
+
                                         else -> AppDate(targetYear, targetMonth, dayNum)
                                     }
                                     val isS = date == tempStart
@@ -585,10 +1205,12 @@ internal fun RangeDatePickerDialog(
                                                     topStartPercent = 50,
                                                     bottomStartPercent = 50,
                                                 )
+
                                                 isE -> RoundedCornerShape(
                                                     topEndPercent = 50,
                                                     bottomEndPercent = 50,
                                                 )
+
                                                 else -> RoundedCornerShape(0)
                                             }
                                             Box(
@@ -629,16 +1251,14 @@ internal fun RangeDatePickerDialog(
                                                     if (isO) {
                                                         prevMonthIndex =
                                                             currentYear * 12 + currentMonth
-                                                        currentYear =
-                                                            date.year
+                                                        currentYear = date.year
                                                         currentMonth = date.month
                                                     }
                                                     if (tempStart == null || (tempStart != null && tempEnd != null)) {
                                                         tempStart = date
                                                         tempEnd = null
                                                     } else if (date < tempStart!!) {
-                                                        tempStart =
-                                                            date
+                                                        tempStart = date
                                                     } else {
                                                         tempEnd = date
                                                     }
@@ -654,6 +1274,7 @@ internal fun RangeDatePickerDialog(
                                                     col == 0 -> SundayRed.copy(
                                                         alpha = alpha,
                                                     )
+
                                                     col == 6 -> SaturdayBlue.copy(alpha = alpha)
                                                     else -> MaterialTheme.colorScheme.onSurface.copy(
                                                         alpha = alpha,
@@ -704,152 +1325,65 @@ private fun NewScheduleScreenPreview() {
     val endDate = startDate.addDays(3)
 
     MyTodoTheme {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp),
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        text = "새 일정 만들기",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Spacer(Modifier.height(16.dp))
+        NewScheduleContent(
+            title = "Preview schedule",
+            onTitleChange = {},
+            description = "Shared content preview state",
+            onDescriptionChange = {},
+            categories = listOf(Category(id = 1L, name = "Preview", sortOrder = 0)),
+            selectedCategoryId = null,
+            onCategorySelected = {},
+            selectedDisplayPolicy = DisplayPolicy.DATE_RANGE,
+            onDisplayPolicySelected = {},
+            onCategoryAdded = { _, _ -> },
+            startDate = startDate,
+            endDate = endDate,
+            voiceState = TodoViewModel.VoiceInputUiState.Idle,
+            isLoggedIn = true,
+            isRecordingVoice = true,
+            voiceButtonState = VoiceButtonState.Recording,
+            voiceLevels = emptyList(),
+            onRangeClick = {},
+            onSave = {},
+            onVoiceStateChange = {},
+            onLoginClick = {},
+            onVoiceStart = { false },
+            onVoiceSubmit = {},
+            onVoiceCancel = {},
+        )
+    }
+}
 
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
-                            .border(
-                                width = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                                shape = RoundedCornerShape(18.dp),
-                            )
-                            .padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
-                    ) {
-                        Column {
-                            Text(
-                                "제목",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-                            )
-                            OutlinedTextField(
-                                value = "중간고사 계획 정리",
-                                onValueChange = {},
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                singleLine = true,
-                            )
-                        }
-                        Column {
-                            Text(
-                                "설명",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-                            )
-                            OutlinedTextField(
-                                value = "과목별 남은 분량과 복습 일정을 적어두기",
-                                onValueChange = {},
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                minLines = 2,
-                                maxLines = 5,
-                            )
-                        }
-                        Column {
-                            Text(
-                                "카테고리",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                    .padding(16.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "학업",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.List,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
-                        }
-                        Column {
-                            Text(
-                                "기간",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                                    .padding(16.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "$startDate ~ $endDate",
-                                        style = MaterialTheme.typography.bodyLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Icon(
-                                        imageVector = Icons.Filled.DateRange,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(40.dp))
-                }
-
-                Button(
-                    onClick = {},
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp)
-                        .padding(bottom = 8.dp),
-                    shape = RoundedCornerShape(100),
-                ) {
-                    Text("일정 저장하기", style = MaterialTheme.typography.titleMedium)
-                }
-                Spacer(Modifier.height(16.dp))
+@Composable
+private fun DisplayPolicySelectorRow(selectedPolicy: DisplayPolicy, onSelected: (DisplayPolicy) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        BaselineSelectRow(
+            label = "관리 방식",
+            value = displayPolicyLabel(selectedPolicy),
+            icon = {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.List,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+            },
+            onClick = { expanded = true },
+        )
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.fillMaxWidth(0.9f),
+        ) {
+            DisplayPolicy.entries.forEach { policy ->
+                DropdownMenuItem(
+                    text = { Text(displayPolicyLabel(policy)) },
+                    onClick = {
+                        onSelected(policy)
+                        expanded = false
+                    },
+                )
             }
         }
     }

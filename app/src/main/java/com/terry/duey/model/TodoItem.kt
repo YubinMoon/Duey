@@ -1,8 +1,10 @@
 package com.terry.duey.model
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.util.Calendar
+import java.util.UUID
 
 data class AppDate(
     val year: Int,
@@ -76,7 +78,10 @@ data class AppDate(
     }
 }
 
-@Entity(tableName = "todos")
+@Entity(
+    tableName = "todos",
+    indices = [Index(value = ["recurringTemplateId", "recurringOccurrenceDate"], unique = true)],
+)
 data class TodoItem(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
@@ -85,11 +90,35 @@ data class TodoItem(
     val startDate: AppDate,
     val endDate: AppDate,
     val isCompleted: Boolean = false,
-    val category: String = "기본",
+    val categoryId: Long? = null,
+    val recurringTemplateId: Long? = null,
+    val recurringOccurrenceDate: AppDate? = null,
+    val displayPolicy: DisplayPolicy = DisplayPolicy.DATE_RANGE,
+    val status: ScheduleStatus = ScheduleStatus.ACTIVE,
+    val priority: Priority = Priority.NORMAL,
+    val originalText: String? = null,
+    val recurrenceRule: RecurrenceRule? = null,
+    val reminderRule: ReminderRule? = null,
+    val completionMode: CompletionMode = CompletionMode.CHECK,
+    val remoteId: String = UUID.randomUUID().toString(),
+    val createdAt: String = "",
+    val updatedAt: String = "",
+    val deletedAt: String? = null,
+    val syncDirty: Boolean = true,
 )
 
-@Entity(tableName = "categories")
+@Entity(
+    tableName = "categories",
+    indices = [Index(value = ["name"], unique = true)],
+)
 data class Category(
-    @PrimaryKey
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
     val name: String,
+    val sortOrder: Int,
+    val remoteId: String = UUID.randomUUID().toString(),
+    val createdAt: String = "",
+    val updatedAt: String = "",
+    val deletedAt: String? = null,
+    val syncDirty: Boolean = true,
 )

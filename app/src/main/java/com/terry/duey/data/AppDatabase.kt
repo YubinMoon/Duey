@@ -6,13 +6,15 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import com.terry.duey.model.Category
+import com.terry.duey.model.RecurringTemplate
 import com.terry.duey.model.TodoItem
 
-@Database(entities = [TodoItem::class, Category::class], version = 1, exportSchema = false)
+@Database(entities = [TodoItem::class, Category::class, RecurringTemplate::class], version = 5, exportSchema = false)
 @TypeConverters(DateConverters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun todoDao(): TodoDao
     abstract fun categoryDao(): CategoryDao
+    abstract fun recurringTemplateDao(): RecurringTemplateDao
 
     companion object {
         @Volatile
@@ -24,8 +26,10 @@ abstract class AppDatabase : RoomDatabase() {
                     .databaseBuilder(
                         context.applicationContext,
                         AppDatabase::class.java,
-                        "todo_database",
-                    ).build()
+                        "duey_v1_database",
+                    )
+                    .fallbackToDestructiveMigration(true)
+                    .build()
             instance = database
             database
         }
