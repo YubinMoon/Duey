@@ -28,6 +28,9 @@ interface CategoryDao {
     @Query("SELECT * FROM categories WHERE remoteId = :remoteId LIMIT 1")
     suspend fun getCategoryByRemoteId(remoteId: String): Category?
 
+    @Query("SELECT * FROM categories WHERE name = :name LIMIT 1")
+    suspend fun getCategoryByName(name: String): Category?
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCategory(category: Category): Long
 

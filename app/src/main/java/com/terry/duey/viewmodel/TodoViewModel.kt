@@ -187,7 +187,12 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                         categoryDao.updateCategory(category)
                         existing.id
                     } else {
-                        categoryDao.insertCategory(category)
+                        val insertedId = categoryDao.insertCategory(category)
+                        if (insertedId > 0L) {
+                            insertedId
+                        } else {
+                            categoryDao.getCategoryByName(remote.name)?.id ?: -1L
+                        }
                     }
                     if (localId > 0L) categoryIdByRemoteId[remote.id] = localId
                 }
