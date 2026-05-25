@@ -295,6 +295,10 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             Log.i(SYNC_LOG_TAG, "Initial sync start")
             syncRecurringSchedulesForDatabase(database)
             ensureSyncMetadata()
+            if (!hasAccessToken()) {
+                Log.i(SYNC_LOG_TAG, "Initial sync skipped: not logged in")
+                return@launch
+            }
             uploadDirtyChanges()
             pullServerChanges()
             Log.i(SYNC_LOG_TAG, "Initial sync finished")
@@ -302,10 +306,15 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun pullServerChanges() {
+        val accessToken = authSession.accessToken()
+        if (accessToken.isNullOrBlank()) {
+            Log.i(SYNC_LOG_TAG, "Pull changes skipped: not logged in")
+            return
+        }
         val cursor = syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null)
         Log.i(SYNC_LOG_TAG, "Pull changes start cursor=${cursor.orEmpty()}")
         val payload = withContext(Dispatchers.IO) {
-            syncApiClient.getChanges(authSession.accessToken(), cursor).getOrNull()
+            syncApiClient.getChanges(accessToken, cursor).getOrNull()
         } ?: run {
             Log.w(SYNC_LOG_TAG, "Pull changes failed")
             return
@@ -334,11 +343,17 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
 
     fun fullSync(onComplete: (Boolean) -> Unit = {}) {
         viewModelScope.launch {
+            val accessToken = authSession.accessToken()
+            if (accessToken.isNullOrBlank()) {
+                Log.i(SYNC_LOG_TAG, "Full sync skipped: not logged in")
+                onComplete(false)
+                return@launch
+            }
             ensureSyncMetadata()
             val payload = dirtySyncPayload()
             Log.i(SYNC_LOG_TAG, "Full sync start ${payload.summary()}")
             val result = withContext(Dispatchers.IO) {
-                syncApiClient.fullSync(authSession.accessToken(), payload, syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null))
+                syncApiClient.fullSync(accessToken, payload, syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null))
             }
             result.getOrNull()?.let {
                 importSyncPayload(it.payload)
@@ -354,6 +369,11 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private suspend fun uploadDirtyChanges() {
+        val accessToken = authSession.accessToken()
+        if (accessToken.isNullOrBlank()) {
+            Log.d(SYNC_LOG_TAG, "Upload skipped: not logged in")
+            return
+        }
         val payload = dirtySyncPayload()
         if (payload.isEmpty()) {
             Log.d(SYNC_LOG_TAG, "Upload skipped: no dirty changes")
@@ -361,7 +381,7 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
         }
         Log.i(SYNC_LOG_TAG, "Upload dirty changes start ${payload.summary()}")
         val result = withContext(Dispatchers.IO) {
-            syncApiClient.postChanges(authSession.accessToken(), payload, syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null))
+            syncApiClient.postChanges(accessToken, payload, syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null))
         }
         if (result.isSuccess) {
             result.getOrNull()?.let {
@@ -374,6 +394,8 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             Log.w(SYNC_LOG_TAG, "Upload dirty changes failed", result.exceptionOrNull())
         }
     }
+
+    private fun hasAccessToken(): Boolean = !authSession.accessToken().isNullOrBlank()
 
     private suspend fun dirtySyncPayload(): SyncPayload {
         val categories = categoryDao.getDirtyCategories()

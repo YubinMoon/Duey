@@ -16,6 +16,10 @@ jobs:
       REPO: ${{ github.repository }}
       ORG_GRADLE_PROJECT_GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
       ORG_GRADLE_PROJECT_STAGE_SERVER_BASE_URL: ${{ vars.STAGE_SERVER_BASE_URL }}
+      STAGE_KEYSTORE_BASE64: ${{ secrets.STAGE_KEYSTORE_BASE64 || secrets.PROD_KEYSTORE_BASE64 }}
+      STAGE_STORE_PASSWORD: ${{ secrets.STAGE_STORE_PASSWORD || secrets.PROD_STORE_PASSWORD }}
+      STAGE_KEY_ALIAS: ${{ secrets.STAGE_KEY_ALIAS || secrets.PROD_KEY_ALIAS }}
+      STAGE_KEY_PASSWORD: ${{ secrets.STAGE_KEY_PASSWORD || secrets.PROD_KEY_PASSWORD }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -41,6 +45,23 @@ jobs:
             echo "Repository variable GOOGLE_WEB_CLIENT_ID is required for stage Google sign-in."
             exit 1
           fi
+          if [ -z "${STAGE_KEYSTORE_BASE64}" ] ||
+             [ -z "${STAGE_STORE_PASSWORD}" ] ||
+             [ -z "${STAGE_KEY_ALIAS}" ] ||
+             [ -z "${STAGE_KEY_PASSWORD}" ]; then
+            echo "Stage signing secrets are required for Google sign-in. Configure STAGE_* signing secrets or PROD_* fallback secrets."
+            exit 1
+          fi
+
+      - name: Configure stage signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "${STAGE_KEYSTORE_BASE64}" | base64 --decode > "${RUNNER_TEMP}/duey-stage.keystore"
+          echo "ORG_GRADLE_PROJECT_STAGE_STORE_FILE=${RUNNER_TEMP}/duey-stage.keystore" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_STAGE_STORE_PASSWORD=${STAGE_STORE_PASSWORD}" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_STAGE_KEY_ALIAS=${STAGE_KEY_ALIAS}" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_STAGE_KEY_PASSWORD=${STAGE_KEY_PASSWORD}" >> "$GITHUB_ENV"
 
       - name: Resolve app version
         id: app_version

@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
+import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
@@ -482,18 +483,26 @@ private suspend fun requestGoogleIdToken(
             request = request,
         ).credential
         if (credential is CustomCredential &&
-            credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+            (
+                credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL ||
+                    credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_SIWG_CREDENTIAL
+                )
         ) {
             GoogleIdTokenCredential.createFrom(credential.data).idToken
         } else {
+            Log.w(LOGIN_LOG_TAG, "Unexpected Google credential type=${credential.type}")
             null
         }
-    } catch (_: GetCredentialException) {
+    } catch (e: GetCredentialException) {
+        Log.w(LOGIN_LOG_TAG, "Google credential request failed: ${e::class.java.simpleName}")
         null
-    } catch (_: RuntimeException) {
+    } catch (e: RuntimeException) {
+        Log.w(LOGIN_LOG_TAG, "Google credential parsing failed: ${e::class.java.simpleName}")
         null
     }
 }
+
+private const val LOGIN_LOG_TAG = "DueyLogin"
 
 @Composable
 private fun BaselineTextInput(

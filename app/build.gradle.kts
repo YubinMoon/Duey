@@ -28,8 +28,25 @@ android {
     val prodStorePassword = project.findProperty("PROD_STORE_PASSWORD") as String?
     val prodKeyAlias = project.findProperty("PROD_KEY_ALIAS") as String?
     val prodKeyPassword = project.findProperty("PROD_KEY_PASSWORD") as String?
+    val stageStoreFile = project.findProperty("STAGE_STORE_FILE") as String?
+    val stageStorePassword = project.findProperty("STAGE_STORE_PASSWORD") as String?
+    val stageKeyAlias = project.findProperty("STAGE_KEY_ALIAS") as String?
+    val stageKeyPassword = project.findProperty("STAGE_KEY_PASSWORD") as String?
 
     signingConfigs {
+        if (
+            !stageStoreFile.isNullOrBlank() &&
+            !stageStorePassword.isNullOrBlank() &&
+            !stageKeyAlias.isNullOrBlank() &&
+            !stageKeyPassword.isNullOrBlank()
+        ) {
+            create("stage") {
+                storeFile = file(stageStoreFile)
+                storePassword = stageStorePassword
+                keyAlias = stageKeyAlias
+                keyPassword = stageKeyPassword
+            }
+        }
         if (
             !prodStoreFile.isNullOrBlank() &&
             !prodStorePassword.isNullOrBlank() &&
@@ -71,7 +88,12 @@ android {
         create("stage") {
             applicationIdSuffix = ".stage"
             isDebuggable = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig =
+                if (signingConfigs.names.contains("stage")) {
+                    signingConfigs.getByName("stage")
+                } else {
+                    signingConfigs.getByName("debug")
+                }
             matchingFallbacks += listOf("debug")
             resValue("string", "app_name", "Duey Stage")
             buildConfigField("String", "APP_ENV", quotedBuildConfig("stage"))
