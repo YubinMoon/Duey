@@ -3,6 +3,7 @@ package com.terry.duey.data
 import androidx.room.withTransaction
 import com.terry.duey.model.AppDate
 import com.terry.duey.model.RecurringTemplate
+import com.terry.duey.model.TodoItem
 import java.time.Instant
 
 suspend fun syncRecurringSchedules(
@@ -34,8 +35,13 @@ suspend fun syncRecurringTemplate(
         val now = Instant.now().toString()
         todo.copy(createdAt = now, updatedAt = now, syncDirty = true)
     }
-    if (generatedTodos.isNotEmpty()) {
+    val lastGeneratedDate = lastGeneratedOccurrenceDate(generatedTodos)
+    if (lastGeneratedDate != null) {
         database.todoDao().insertTodos(generatedTodos)
+        database.recurringTemplateDao().updateLastGeneratedUntil(template.id, lastGeneratedDate, Instant.now().toString())
     }
-    database.recurringTemplateDao().updateLastGeneratedUntil(template.id, targetUntil, Instant.now().toString())
 }
+
+internal fun lastGeneratedOccurrenceDate(generatedTodos: List<TodoItem>): AppDate? = generatedTodos
+    .map { todo -> todo.recurringOccurrenceDate ?: todo.startDate }
+    .maxOrNull()

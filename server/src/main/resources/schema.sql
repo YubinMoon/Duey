@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS categories (
     sort_order INTEGER NOT NULL,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
+    server_updated_at TEXT NOT NULL DEFAULT '1970-01-01T00:00:00.000000000Z',
     deleted_at TEXT,
     UNIQUE(user_id, name),
     FOREIGN KEY(user_id) REFERENCES users(id)
@@ -39,6 +40,7 @@ CREATE TABLE IF NOT EXISTS todos (
     completion_mode TEXT NOT NULL DEFAULT 'CHECK',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
+    server_updated_at TEXT NOT NULL DEFAULT '1970-01-01T00:00:00.000000000Z',
     deleted_at TEXT,
     FOREIGN KEY(user_id) REFERENCES users(id)
 );
@@ -58,6 +60,7 @@ CREATE TABLE IF NOT EXISTS recurring_templates (
     last_generated_until TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
+    server_updated_at TEXT NOT NULL DEFAULT '1970-01-01T00:00:00.000000000Z',
     deleted_at TEXT,
     FOREIGN KEY(user_id) REFERENCES users(id)
 );

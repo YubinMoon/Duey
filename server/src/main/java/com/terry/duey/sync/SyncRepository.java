@@ -1,9 +1,10 @@
 package com.terry.duey.sync;
 
 import java.time.Instant;
-import java.util.HashSet;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeFormatterBuilder;
+import java.time.format.DateTimeParseException;
 import java.util.List;
-import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,6 +15,9 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class SyncRepository {
     private static final Logger log = LoggerFactory.getLogger(SyncRepository.class);
+    private static final String EMPTY_SERVER_CURSOR = "1970-01-01T00:00:00.000000000Z";
+    private static final DateTimeFormatter SERVER_CURSOR_FORMATTER =
+            new DateTimeFormatterBuilder().appendInstant(9).toFormatter();
 
     private final JdbcClient jdbcClient;
 
@@ -22,23 +26,27 @@ public class SyncRepository {
     }
 
     public SyncPayload snapshot(String userId) {
+        String cursor = currentSyncCursor(userId);
         SyncPayload payload =
                 new SyncPayload(
-                        categories(userId, null),
-                        todos(userId, null),
-                        recurringTemplates(userId, null));
+                        categories(userId, null, cursor),
+                        todos(userId, null, cursor),
+                        recurringTemplates(userId, null, cursor));
         log.debug("Sync snapshot userId={} {}", userId, summary(payload));
         return payload;
     }
 
     @Transactional
     public SyncChangeSet changes(String userId, String since) {
+        String cursor = currentSyncCursor(userId);
+        String querySince = normalizedCursor(since);
         SyncChangeSet response =
                 response(
+                        cursor,
                         since,
-                        categories(userId, since),
-                        todos(userId, since),
-                        recurringTemplates(userId, since));
+                        categories(userId, querySince, cursor),
+                        todos(userId, querySince, cursor),
+                        recurringTemplates(userId, querySince, cursor));
         log.debug(
                 "Sync changes loaded userId={} since={} {}",
                 userId,
@@ -50,30 +58,22 @@ public class SyncRepository {
     @Transactional
     public SyncChangeSet applyChanges(String userId, SyncChangeSet request) {
         SyncChangeSet safeRequest = request == null ? emptyRequest(null) : request;
-        Set<String> categoryIds = new HashSet<>();
-        Set<String> templateIds = new HashSet<>();
-        Set<String> todoIds = new HashSet<>();
 
-        safeRequest
-                .categories()
-                .forEach(category -> categoryIds.add(upsertCategory(userId, category)));
+        safeRequest.categories().forEach(category -> upsertCategory(userId, category));
         safeRequest
                 .recurringTemplates()
-                .forEach(template -> templateIds.add(upsertRecurringTemplate(userId, template)));
-        safeRequest.todos().forEach(todo -> todoIds.add(upsertTodo(userId, todo)));
+                .forEach(template -> upsertRecurringTemplate(userId, template));
+        safeRequest.todos().forEach(todo -> upsertTodo(userId, todo));
 
+        String cursor = currentSyncCursor(userId);
+        String querySince = normalizedCursor(safeRequest.baseCursor());
         SyncChangeSet response =
                 response(
+                        cursor,
                         safeRequest.baseCursor(),
-                        categories(userId, null).stream()
-                                .filter(category -> categoryIds.contains(category.id()))
-                                .toList(),
-                        todos(userId, null).stream()
-                                .filter(todo -> todoIds.contains(todo.id()))
-                                .toList(),
-                        recurringTemplates(userId, null).stream()
-                                .filter(template -> templateIds.contains(template.id()))
-                                .toList());
+                        categories(userId, querySince, cursor),
+                        todos(userId, querySince, cursor),
+                        recurringTemplates(userId, querySince, cursor));
         log.debug(
                 "Sync changes applied userId={} request={} response={}",
                 userId,
@@ -90,7 +90,8 @@ public class SyncRepository {
         return changes(userId, null);
     }
 
-    private List<SyncPayload.CategoryPayload> categories(String userId, String since) {
+    private List<SyncPayload.CategoryPayload> categories(
+            String userId, String since, String cursor) {
         String changesFilter = changesFilter(since);
         return jdbcClient
                 .sql(
@@ -101,6 +102,7 @@ public class SyncRepository {
                                 .formatted(changesFilter))
                 .param("userId", userId)
                 .param("since", since)
+                .param("cursor", cursor)
                 .query(
                         (rs, rowNum) ->
                                 new SyncPayload.CategoryPayload(
@@ -113,7 +115,7 @@ public class SyncRepository {
                 .list();
     }
 
-    private List<SyncPayload.TodoPayload> todos(String userId, String since) {
+    private List<SyncPayload.TodoPayload> todos(String userId, String since, String cursor) {
         String changesFilter = changesFilter(since);
         return jdbcClient
                 .sql(
@@ -127,6 +129,7 @@ public class SyncRepository {
                                 .formatted(changesFilter))
                 .param("userId", userId)
                 .param("since", since)
+                .param("cursor", cursor)
                 .query(
                         (rs, rowNum) ->
                                 new SyncPayload.TodoPayload(
@@ -153,7 +156,7 @@ public class SyncRepository {
     }
 
     private List<SyncPayload.RecurringTemplatePayload> recurringTemplates(
-            String userId, String since) {
+            String userId, String since, String cursor) {
         String changesFilter = changesFilter(since);
         return jdbcClient
                 .sql(
@@ -166,6 +169,7 @@ public class SyncRepository {
                                 .formatted(changesFilter))
                 .param("userId", userId)
                 .param("since", since)
+                .param("cursor", cursor)
                 .query(
                         (rs, rowNum) ->
                                 new SyncPayload.RecurringTemplatePayload(
@@ -188,18 +192,21 @@ public class SyncRepository {
 
     private String upsertCategory(String userId, SyncPayload.CategoryPayload category) {
         String id = idOrNew(category.id());
+        String serverUpdatedAt = nextSyncCursor(userId);
         if (exists("categories", userId, id)) {
             if (shouldApply("categories", userId, id, category.updatedAt())) {
                 jdbcClient
                         .sql(
                                 """
                                 UPDATE categories SET name = :name, sort_order = :sortOrder,
-                                       updated_at = :updatedAt, deleted_at = :deletedAt
+                                       updated_at = :updatedAt, server_updated_at = :serverUpdatedAt,
+                                       deleted_at = :deletedAt
                                 WHERE user_id = :userId AND id = :id
                                 """)
                         .param("name", category.name())
                         .param("sortOrder", category.sortOrder())
                         .param("updatedAt", timestamp(category.updatedAt()))
+                        .param("serverUpdatedAt", serverUpdatedAt)
                         .param("deletedAt", category.deletedAt())
                         .param("userId", userId)
                         .param("id", id)
@@ -212,8 +219,11 @@ public class SyncRepository {
             jdbcClient
                     .sql(
                             """
-                            INSERT INTO categories (id, user_id, name, sort_order, created_at, updated_at, deleted_at)
-                            VALUES (:id, :userId, :name, :sortOrder, :createdAt, :updatedAt, :deletedAt)
+                            INSERT INTO categories (
+                                id, user_id, name, sort_order, created_at, updated_at, server_updated_at, deleted_at
+                            ) VALUES (
+                                :id, :userId, :name, :sortOrder, :createdAt, :updatedAt, :serverUpdatedAt, :deletedAt
+                            )
                             """)
                     .param("id", id)
                     .param("userId", userId)
@@ -221,6 +231,7 @@ public class SyncRepository {
                     .param("sortOrder", category.sortOrder())
                     .param("createdAt", timestamp(category.createdAt()))
                     .param("updatedAt", timestamp(category.updatedAt()))
+                    .param("serverUpdatedAt", serverUpdatedAt)
                     .param("deletedAt", category.deletedAt())
                     .update();
             log.debug("Sync category inserted userId={} id={}", userId, id);
@@ -230,6 +241,7 @@ public class SyncRepository {
 
     private String upsertTodo(String userId, SyncPayload.TodoPayload todo) {
         String id = idOrNew(todo.id());
+        String serverUpdatedAt = nextSyncCursor(userId);
         if (exists("todos", userId, id)) {
             if (shouldApply("todos", userId, id, todo.updatedAt())) {
                 jdbcClient
@@ -242,7 +254,8 @@ public class SyncRepository {
                                        display_policy = :displayPolicy, status = :status, priority = :priority,
                                        original_text = :originalText, recurrence_rule = :recurrenceRule,
                                        reminder_rule = :reminderRule, completion_mode = :completionMode,
-                                       updated_at = :updatedAt, deleted_at = :deletedAt
+                                       updated_at = :updatedAt, server_updated_at = :serverUpdatedAt,
+                                       deleted_at = :deletedAt
                                 WHERE user_id = :userId AND id = :id
                                 """)
                         .param("title", todo.title())
@@ -261,6 +274,7 @@ public class SyncRepository {
                         .param("reminderRule", todo.reminderRule())
                         .param("completionMode", valueOrDefault(todo.completionMode(), "CHECK"))
                         .param("updatedAt", timestamp(todo.updatedAt()))
+                        .param("serverUpdatedAt", serverUpdatedAt)
                         .param("deletedAt", todo.deletedAt())
                         .param("userId", userId)
                         .param("id", id)
@@ -277,12 +291,12 @@ public class SyncRepository {
                                 id, user_id, title, description, category_id, start_date, end_date, is_completed,
                                 recurring_template_id, recurring_occurrence_date, display_policy, status, priority,
                                 original_text, recurrence_rule, reminder_rule, completion_mode,
-                                created_at, updated_at, deleted_at
+                                created_at, updated_at, server_updated_at, deleted_at
                             ) VALUES (
                                 :id, :userId, :title, :description, :categoryId, :startDate, :endDate, :completed,
                                 :recurringTemplateId, :recurringOccurrenceDate, :displayPolicy, :status, :priority,
                                 :originalText, :recurrenceRule, :reminderRule, :completionMode,
-                                :createdAt, :updatedAt, :deletedAt
+                                :createdAt, :updatedAt, :serverUpdatedAt, :deletedAt
                             )
                             """)
                     .param("id", id)
@@ -304,6 +318,7 @@ public class SyncRepository {
                     .param("completionMode", valueOrDefault(todo.completionMode(), "CHECK"))
                     .param("createdAt", timestamp(todo.createdAt()))
                     .param("updatedAt", timestamp(todo.updatedAt()))
+                    .param("serverUpdatedAt", serverUpdatedAt)
                     .param("deletedAt", todo.deletedAt())
                     .update();
             log.debug("Sync todo inserted userId={} id={}", userId, id);
@@ -314,6 +329,7 @@ public class SyncRepository {
     private String upsertRecurringTemplate(
             String userId, SyncPayload.RecurringTemplatePayload template) {
         String id = idOrNew(template.id());
+        String serverUpdatedAt = nextSyncCursor(userId);
         if (exists("recurring_templates", userId, id)) {
             if (shouldApply("recurring_templates", userId, id, template.updatedAt())) {
                 jdbcClient
@@ -325,7 +341,8 @@ public class SyncRepository {
                                        weekly_days = :weeklyDays, monthly_day = :monthlyDay,
                                        period_length_days = :periodLengthDays,
                                        last_generated_until = :lastGeneratedUntil,
-                                       updated_at = :updatedAt, deleted_at = :deletedAt
+                                       updated_at = :updatedAt, server_updated_at = :serverUpdatedAt,
+                                       deleted_at = :deletedAt
                                 WHERE user_id = :userId AND id = :id
                                 """)
                         .param("title", template.title())
@@ -339,6 +356,7 @@ public class SyncRepository {
                         .param("periodLengthDays", template.periodLengthDays())
                         .param("lastGeneratedUntil", template.lastGeneratedUntil())
                         .param("updatedAt", timestamp(template.updatedAt()))
+                        .param("serverUpdatedAt", serverUpdatedAt)
                         .param("deletedAt", template.deletedAt())
                         .param("userId", userId)
                         .param("id", id)
@@ -355,11 +373,11 @@ public class SyncRepository {
                             INSERT INTO recurring_templates (
                                 id, user_id, title, description, category_id, repeat_start_date, repeat_end_date,
                                 repeat_type, weekly_days, monthly_day, period_length_days, last_generated_until,
-                                created_at, updated_at, deleted_at
+                                created_at, updated_at, server_updated_at, deleted_at
                             ) VALUES (
                                 :id, :userId, :title, :description, :categoryId, :repeatStartDate, :repeatEndDate,
                                 :repeatType, :weeklyDays, :monthlyDay, :periodLengthDays, :lastGeneratedUntil,
-                                :createdAt, :updatedAt, :deletedAt
+                                :createdAt, :updatedAt, :serverUpdatedAt, :deletedAt
                             )
                             """)
                     .param("id", id)
@@ -376,6 +394,7 @@ public class SyncRepository {
                     .param("lastGeneratedUntil", template.lastGeneratedUntil())
                     .param("createdAt", timestamp(template.createdAt()))
                     .param("updatedAt", timestamp(template.updatedAt()))
+                    .param("serverUpdatedAt", serverUpdatedAt)
                     .param("deletedAt", template.deletedAt())
                     .update();
             log.debug("Sync recurring template inserted userId={} id={}", userId, id);
@@ -414,9 +433,53 @@ public class SyncRepository {
 
     private String changesFilter(String since) {
         if (since == null || since.isBlank()) {
-            return "";
+            return "AND server_updated_at <= :cursor";
         }
-        return "AND (updated_at > :since OR deleted_at > :since)";
+        return "AND server_updated_at > :since AND server_updated_at <= :cursor";
+    }
+
+    private String currentSyncCursor(String userId) {
+        String cursor =
+                jdbcClient
+                        .sql(
+                                """
+                                SELECT MAX(server_updated_at) FROM (
+                                    SELECT server_updated_at FROM categories WHERE user_id = :userId
+                                    UNION ALL
+                                    SELECT server_updated_at FROM todos WHERE user_id = :userId
+                                    UNION ALL
+                                    SELECT server_updated_at FROM recurring_templates WHERE user_id = :userId
+                                )
+                                """)
+                        .param("userId", userId)
+                        .query(String.class)
+                        .optional()
+                        .orElse(null);
+        return valueOrDefault(cursor, EMPTY_SERVER_CURSOR);
+    }
+
+    private String nextSyncCursor(String userId) {
+        Instant now = Instant.now();
+        Instant latest = Instant.parse(currentSyncCursor(userId));
+        if (!now.isAfter(latest)) {
+            now = latest.plusNanos(1);
+        }
+        return formatServerCursor(now);
+    }
+
+    private String formatServerCursor(Instant instant) {
+        return SERVER_CURSOR_FORMATTER.format(instant);
+    }
+
+    private String normalizedCursor(String cursor) {
+        if (cursor == null || cursor.isBlank()) {
+            return cursor;
+        }
+        try {
+            return formatServerCursor(Instant.parse(cursor));
+        } catch (DateTimeParseException ignored) {
+            return cursor;
+        }
     }
 
     private boolean shouldApply(String table, String userId, String id, String incomingUpdatedAt) {
@@ -435,12 +498,12 @@ public class SyncRepository {
     }
 
     private SyncChangeSet response(
+            String serverCursor,
             String baseCursor,
             List<SyncPayload.CategoryPayload> categories,
             List<SyncPayload.TodoPayload> todos,
             List<SyncPayload.RecurringTemplatePayload> recurringTemplates) {
-        return new SyncChangeSet(
-                Instant.now().toString(), baseCursor, categories, todos, recurringTemplates);
+        return new SyncChangeSet(serverCursor, baseCursor, categories, todos, recurringTemplates);
     }
 
     private SyncChangeSet emptyRequest(String baseCursor) {

@@ -53,12 +53,13 @@ class SyncApiTest {
     @Test
     void changesWithCursorReturnsOnlyChangedRecords() throws Exception {
         String token = accessToken("valid-google-token");
-        postCategory(token, "old-category", "old", "2026-05-05T00:00:00Z");
-        postCategory(token, "new-category", "new", "2026-05-07T00:00:00Z");
+        String cursor =
+                postCategoryAndReturnCursor(token, "old-category", "old", "2026-05-07T00:00:00Z");
+        postCategory(token, "new-category", "new", "2026-05-05T00:00:00Z");
 
         mockMvc.perform(
                         get("/api/sync/v1/changes")
-                                .param("since", "2026-05-06T00:00:00Z")
+                                .param("since", cursor)
                                 .header("Authorization", "Bearer " + token))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.categories.length()").value(1))
@@ -237,12 +238,18 @@ class SyncApiTest {
 
     private void postCategory(String token, String id, String name, String updatedAt)
             throws Exception {
-        mockMvc.perform(
-                        post("/api/sync/v1/changes")
-                                .header("Authorization", "Bearer " + token)
-                                .contentType(MediaType.APPLICATION_JSON)
-                                .content(
-                                        """
+        postCategoryAndReturnCursor(token, id, name, updatedAt);
+    }
+
+    private String postCategoryAndReturnCursor(
+            String token, String id, String name, String updatedAt) throws Exception {
+        String response =
+                mockMvc.perform(
+                                post("/api/sync/v1/changes")
+                                        .header("Authorization", "Bearer " + token)
+                                        .contentType(MediaType.APPLICATION_JSON)
+                                        .content(
+                                                """
                                         {
                                           "categories": [
                                             {
@@ -257,8 +264,12 @@ class SyncApiTest {
                                           "recurringTemplates": []
                                         }
                                         """
-                                                .formatted(id, name, updatedAt)))
-                .andExpect(status().isOk());
+                                                        .formatted(id, name, updatedAt)))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString();
+        return response.split("\"serverCursor\":\"")[1].split("\"")[0];
     }
 
     private String accessToken(String idToken) throws Exception {

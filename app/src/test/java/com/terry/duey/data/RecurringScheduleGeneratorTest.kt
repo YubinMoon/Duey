@@ -4,6 +4,7 @@ import com.terry.duey.model.AppDate
 import com.terry.duey.model.RecurrenceTypes
 import com.terry.duey.model.RecurringTemplate
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.util.Calendar
 
@@ -72,6 +73,38 @@ class RecurringScheduleGeneratorTest {
         )
 
         assertEquals(AppDate(2026, 5, 11), template.nextGenerationStart(AppDate(2026, 5, 5)))
+    }
+
+    @Test
+    fun lastGeneratedOccurrenceDate_returnsLastGeneratedDateOnly() {
+        val template = template(
+            repeatStartDate = AppDate(2026, 5, 1),
+            repeatEndDate = AppDate(2026, 5, 3),
+        )
+
+        val todos = RecurringScheduleGenerator.generatedTodos(
+            template = template,
+            fromDate = AppDate(2026, 5, 1),
+            untilDate = AppDate(2026, 5, 10),
+        )
+
+        assertEquals(AppDate(2026, 5, 3), lastGeneratedOccurrenceDate(todos))
+    }
+
+    @Test
+    fun lastGeneratedOccurrenceDate_returnsNullWhenNothingGenerated() {
+        val template = template(
+            repeatStartDate = AppDate(2026, 5, 1),
+            repeatEndDate = AppDate(2026, 5, 3),
+        )
+
+        val todos = RecurringScheduleGenerator.generatedTodos(
+            template = template,
+            fromDate = AppDate(2026, 5, 10),
+            untilDate = AppDate(2026, 5, 20),
+        )
+
+        assertNull(lastGeneratedOccurrenceDate(todos))
     }
 
     private fun template(
