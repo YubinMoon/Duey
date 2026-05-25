@@ -102,7 +102,7 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.terry.duey.BuildConfig
 import com.terry.duey.model.AppDate
@@ -472,7 +472,10 @@ private suspend fun requestGoogleIdToken(
 
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(
-            GetSignInWithGoogleOption.Builder(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+            GetGoogleIdOption.Builder()
+                .setServerClientId(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+                .setFilterByAuthorizedAccounts(false)
+                .setAutoSelectEnabled(false)
                 .build(),
         )
         .build()
@@ -494,10 +497,13 @@ private suspend fun requestGoogleIdToken(
             null
         }
     } catch (e: GetCredentialException) {
-        Log.w(LOGIN_LOG_TAG, "Google credential request failed: ${e::class.java.simpleName}")
+        Log.w(
+            LOGIN_LOG_TAG,
+            "Google credential request failed: ${e::class.java.simpleName}, type=${e.type}, message=${e.errorMessage}",
+        )
         null
     } catch (e: RuntimeException) {
-        Log.w(LOGIN_LOG_TAG, "Google credential parsing failed: ${e::class.java.simpleName}")
+        Log.w(LOGIN_LOG_TAG, "Google credential parsing failed: ${e::class.java.simpleName}, message=${e.message}")
         null
     }
 }
