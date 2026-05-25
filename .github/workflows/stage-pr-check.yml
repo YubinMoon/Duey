@@ -63,3 +63,12 @@ jobs:
 
       - name: Build and test stage candidates
         run: ./gradlew test :app:assembleStage :server:lint :server:test :server:bootJar
+
+      - name: Verify stage app BuildConfig
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_CONFIG="app/build/generated/source/buildConfig/stage/com/terry/duey/BuildConfig.java"
+          test -f "${BUILD_CONFIG}"
+          grep -F 'public static final String APP_ENV = "stage";' "${BUILD_CONFIG}"
+          grep -F "public static final String SERVER_BASE_URL = \"${ORG_GRADLE_PROJECT_STAGE_SERVER_BASE_URL}\";" "${BUILD_CONFIG}"

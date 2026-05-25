@@ -101,6 +101,16 @@ jobs:
         if: steps.existing_release.outputs.exists != 'true'
         run: ./gradlew :app:assembleStage
 
+      - name: Verify stage app BuildConfig
+        if: steps.existing_release.outputs.exists != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_CONFIG="app/build/generated/source/buildConfig/stage/com/terry/duey/BuildConfig.java"
+          test -f "${BUILD_CONFIG}"
+          grep -F 'public static final String APP_ENV = "stage";' "${BUILD_CONFIG}"
+          grep -F "public static final String SERVER_BASE_URL = \"${ORG_GRADLE_PROJECT_STAGE_SERVER_BASE_URL}\";" "${BUILD_CONFIG}"
+
       - name: Prepare stage APK asset
         if: steps.existing_release.outputs.exists != 'true'
         shell: bash

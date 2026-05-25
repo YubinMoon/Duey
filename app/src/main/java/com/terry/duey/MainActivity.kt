@@ -1,6 +1,7 @@
 package com.terry.duey
 
 import android.os.Bundle
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -57,12 +58,18 @@ import com.terry.duey.ui.ScheduleScreen
 import com.terry.duey.ui.theme.MyTodoTheme
 import com.terry.duey.update.StageUpdateManager
 import com.terry.duey.viewmodel.TodoViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : ComponentActivity() {
     private val stageUpdateManager = StageUpdateManager()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Log.i(CONFIG_LOG_TAG, "APP_ENV=${BuildConfig.APP_ENV}, SERVER_BASE_URL=${BuildConfig.SERVER_BASE_URL}")
+        logStageApiConnectivity()
         enableEdgeToEdge()
         setContent {
             MyTodoTheme {
@@ -72,7 +79,30 @@ class MainActivity : ComponentActivity() {
 
         stageUpdateManager.checkAndPrompt(this, lifecycleScope)
     }
+
+    private fun logStageApiConnectivity() {
+        if (!BuildConfig.IS_STAGE || BuildConfig.SERVER_BASE_URL.isBlank()) return
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                val connection =
+                    (URL("${BuildConfig.SERVER_BASE_URL.trimEnd('/')}/api/sync/v1/changes").openConnection() as HttpURLConnection)
+                        .apply {
+                            requestMethod = "GET"
+                            connectTimeout = 10_000
+                            readTimeout = 10_000
+                        }
+                connection.responseCode
+            }.onSuccess { status ->
+                Log.i(CONFIG_LOG_TAG, "API connectivity check status=$status path=/api/sync/v1/changes")
+            }.onFailure { error ->
+                Log.w(CONFIG_LOG_TAG, "API connectivity check failed", error)
+            }
+        }
+    }
 }
+
+private const val CONFIG_LOG_TAG = "DueyConfig"
 
 @Composable
 fun MainScreen() {
