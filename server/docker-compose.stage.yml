@@ -8,8 +8,8 @@ services:
     environment:
       SPRING_PROFILES_ACTIVE: "stage"
       SERVER_PORT: "8080"
-      DB_DRIVER: "${DB_DRIVER:-org.sqlite.JDBC}"
-      DB_URL: "${DB_URL:-jdbc:sqlite:/data/duey-stage.db}"
+      DB_DRIVER: "${DB_DRIVER:-org.postgresql.Driver}"
+      DB_URL: "${DB_URL:?DB_URL is required}"
       DB_USERNAME: "${DB_USERNAME:-}"
       DB_PASSWORD: "${DB_PASSWORD:-}"
       GOOGLE_CLIENT_ID: "${GOOGLE_CLIENT_ID:?GOOGLE_CLIENT_ID is required}"

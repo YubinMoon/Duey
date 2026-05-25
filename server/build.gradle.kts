@@ -25,6 +25,11 @@ checkstyle {
     configFile = rootProject.file("config/checkstyle/checkstyle.xml")
 }
 
+val debugRuntimeClasspath by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+
 dependencies {
     implementation("org.springframework.boot:spring-boot-starter-jdbc")
     implementation("org.springframework.boot:spring-boot-starter-json")
@@ -38,7 +43,8 @@ dependencies {
     compileOnly("org.projectlombok:lombok")
     annotationProcessor("org.projectlombok:lombok")
 
-    runtimeOnly("org.xerial:sqlite-jdbc:3.50.3.0")
+    runtimeOnly("org.postgresql:postgresql")
+    debugRuntimeClasspath("org.xerial:sqlite-jdbc:3.50.3.0")
 
     testCompileOnly("org.projectlombok:lombok")
     testAnnotationProcessor("org.projectlombok:lombok")
@@ -46,6 +52,7 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-jdbc-test")
     testImplementation("org.springframework.boot:spring-boot-starter-security-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    testRuntimeOnly("org.xerial:sqlite-jdbc:3.50.3.0")
 }
 
 tasks.withType<Test> {
@@ -89,7 +96,7 @@ tasks.register<BootRun>("bootRunDebug") {
     group = "application"
     description = "Runs the server with the debug Spring profile."
     mainClass.set("com.terry.duey.DueyServerApplication")
-    classpath = sourceSets["main"].runtimeClasspath
+    classpath = sourceSets["main"].runtimeClasspath + debugRuntimeClasspath
     systemProperty("spring.profiles.active", "debug")
     useDueyGradleEnvironment()
 }
