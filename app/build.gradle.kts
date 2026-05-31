@@ -6,7 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
-val appVersionName = "0.0.1"
+val appVersionName = "0.0.2"
 val localProperties =
     Properties().apply {
         val file = rootProject.file("local.properties")
