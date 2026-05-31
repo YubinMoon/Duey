@@ -22,10 +22,10 @@ class AuthSession(context: Context) {
 
     fun clear() {
         preferences.edit().clear().apply()
-        _isLoggedIn.value = isDebugAuthEnabled()
+        _isLoggedIn.value = false
     }
 
-    private fun isDebugAuthEnabled(): Boolean = BuildConfig.APP_ENV == "debug"
+    private fun isDebugAuthEnabled(): Boolean = BuildConfig.APP_ENV == "debug" && BuildConfig.DEBUG_IMPLICIT_AUTH_ENABLED
 
     private companion object {
         const val KEY_ACCESS_TOKEN = "access_token"

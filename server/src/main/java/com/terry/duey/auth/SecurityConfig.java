@@ -41,7 +41,9 @@ public class SecurityConfig {
             JwtService jwtService, Environment environment, DueyProperties dueyProperties) {
         boolean debugProfile = Arrays.asList(environment.getActiveProfiles()).contains("debug");
         return new JwtAuthenticationFilter(
-                jwtService, debugProfile, dueyProperties.auth().debugUserId());
+                jwtService,
+                debugProfile && dueyProperties.auth().debugImplicitAuthEnabled(),
+                dueyProperties.auth().debugUserId());
     }
 
     static class JwtAuthenticationFilter extends OncePerRequestFilter {
