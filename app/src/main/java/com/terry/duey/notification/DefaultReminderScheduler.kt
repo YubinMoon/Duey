@@ -72,7 +72,7 @@ object DefaultReminderScheduler {
         context: Context,
         slot: DefaultReminderSlot,
     ): PendingIntent {
-        val intent = Intent(context, DefaultReminderBootReceiver::class.java)
+        val intent = Intent(context, DefaultReminderAlarmReceiver::class.java)
             .setAction(ACTION_RUN_DEFAULT_REMINDER)
             .putExtra(EXTRA_SLOT, slot.name)
         return PendingIntent.getBroadcast(

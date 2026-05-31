@@ -9,17 +9,11 @@ class DefaultReminderBootReceiver : BroadcastReceiver() {
         context: Context,
         intent: Intent,
     ) {
-        when (intent.action) {
-            Intent.ACTION_BOOT_COMPLETED,
-            Intent.ACTION_MY_PACKAGE_REPLACED,
-            -> DefaultReminderScheduler.schedule(context)
-
-            DefaultReminderScheduler.ACTION_RUN_DEFAULT_REMINDER -> {
-                val slotName = intent.getStringExtra(DefaultReminderScheduler.EXTRA_SLOT) ?: return
-                val slot = DefaultReminderSlot.entries.firstOrNull { it.name == slotName } ?: return
-                DefaultReminderScheduler.enqueueWorker(context, slot)
-                DefaultReminderScheduler.scheduleNext(context, slot)
-            }
+        if (
+            intent.action == Intent.ACTION_BOOT_COMPLETED ||
+            intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
+        ) {
+            DefaultReminderScheduler.schedule(context)
         }
     }
 }
