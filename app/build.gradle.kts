@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.ksp)
@@ -5,6 +7,15 @@ plugins {
 }
 
 val appVersionName = "0.0.1"
+val localProperties =
+    Properties().apply {
+        val file = rootProject.file("local.properties")
+        if (file.isFile) {
+            file.inputStream().use(::load)
+        }
+    }
+
+fun localProperty(name: String): String? = (project.findProperty(name) as String?) ?: localProperties.getProperty(name)
 
 fun semVerCode(versionName: String): Int {
     val parts = versionName.split(".")
@@ -20,14 +31,16 @@ fun semVerCode(versionName: String): Int {
 
 fun quotedBuildConfig(value: String): String = "\"${value.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
+fun booleanBuildConfig(value: String?): String = value?.toBooleanStrictOrNull()?.toString() ?: "false"
+
 android {
     namespace = "com.terry.duey"
     compileSdk = 37
 
-    val prodStoreFile = project.findProperty("PROD_STORE_FILE") as String?
-    val prodStorePassword = project.findProperty("PROD_STORE_PASSWORD") as String?
-    val prodKeyAlias = project.findProperty("PROD_KEY_ALIAS") as String?
-    val prodKeyPassword = project.findProperty("PROD_KEY_PASSWORD") as String?
+    val prodStoreFile = localProperty("PROD_STORE_FILE")
+    val prodStorePassword = localProperty("PROD_STORE_PASSWORD")
+    val prodKeyAlias = localProperty("PROD_KEY_ALIAS")
+    val prodKeyPassword = localProperty("PROD_KEY_PASSWORD")
 
     signingConfigs {
         if (
@@ -53,7 +66,7 @@ android {
         versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        val googleWebClientId = (project.findProperty("GOOGLE_WEB_CLIENT_ID") as String?) ?: ""
+        val googleWebClientId = localProperty("GOOGLE_WEB_CLIENT_ID") ?: ""
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", quotedBuildConfig(googleWebClientId))
         buildConfigField("String", "GITHUB_RELEASES_URL", quotedBuildConfig("https://api.github.com/repos/YubinMoon/Duey/releases"))
     }
@@ -63,8 +76,15 @@ android {
             applicationIdSuffix = ".debug"
             resValue("string", "app_name", "Duey Debug")
             buildConfigField("String", "APP_ENV", quotedBuildConfig("debug"))
-            val serverBaseUrl = (project.findProperty("SERVER_BASE_URL") as String?) ?: "http://10.0.2.2:8080"
+            val serverBaseUrl = localProperty("SERVER_BASE_URL") ?: "http://10.0.2.2:8080"
             buildConfigField("String", "SERVER_BASE_URL", quotedBuildConfig(serverBaseUrl))
+            buildConfigField(
+                "boolean",
+                "DEBUG_IMPLICIT_AUTH_ENABLED",
+                booleanBuildConfig(
+                    localProperty("DEBUG_IMPLICIT_AUTH_ENABLED") ?: "true",
+                ),
+            )
             buildConfigField("boolean", "IS_STAGE", "false")
             buildConfigField("boolean", "UPDATE_CHECK_ENABLED", "false")
         }
@@ -76,14 +96,15 @@ android {
             resValue("string", "app_name", "Duey Stage")
             buildConfigField("String", "APP_ENV", quotedBuildConfig("stage"))
             val stageServerBaseUrl =
-                (project.findProperty("STAGE_SERVER_BASE_URL") as String?)
-                    ?: (project.findProperty("SERVER_BASE_URL") as String?)
+                localProperty("STAGE_SERVER_BASE_URL")
+                    ?: localProperty("SERVER_BASE_URL")
                     ?: ""
             buildConfigField(
                 "String",
                 "SERVER_BASE_URL",
                 quotedBuildConfig(stageServerBaseUrl),
             )
+            buildConfigField("boolean", "DEBUG_IMPLICIT_AUTH_ENABLED", "false")
             buildConfigField("boolean", "IS_STAGE", "true")
             buildConfigField("boolean", "UPDATE_CHECK_ENABLED", "true")
         }
@@ -101,14 +122,15 @@ android {
             resValue("string", "app_name", "Duey")
             buildConfigField("String", "APP_ENV", quotedBuildConfig("prod"))
             val prodServerBaseUrl =
-                (project.findProperty("PROD_SERVER_BASE_URL") as String?)
-                    ?: (project.findProperty("SERVER_BASE_URL") as String?)
+                localProperty("PROD_SERVER_BASE_URL")
+                    ?: localProperty("SERVER_BASE_URL")
                     ?: ""
             buildConfigField(
                 "String",
                 "SERVER_BASE_URL",
                 quotedBuildConfig(prodServerBaseUrl),
             )
+            buildConfigField("boolean", "DEBUG_IMPLICIT_AUTH_ENABLED", "false")
             buildConfigField("boolean", "IS_STAGE", "false")
             buildConfigField("boolean", "UPDATE_CHECK_ENABLED", "false")
         }

@@ -10,6 +10,7 @@ import com.terry.duey.ai.ParsedScheduleDraft
 import com.terry.duey.ai.ScheduleVoiceParser
 import com.terry.duey.auth.AuthApiClient
 import com.terry.duey.auth.AuthSession
+import com.terry.duey.auth.AuthenticationExpiredException
 import com.terry.duey.data.AppDatabase
 import com.terry.duey.data.normalizedWeeklyDays
 import com.terry.duey.data.syncRecurringTemplate
@@ -123,6 +124,7 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             val result = withContext(Dispatchers.IO) {
                 voiceParser.parseAudio(audioBytes, mimeType, authSession.accessToken())
             }
+            handleAuthFailure(result.exceptionOrNull())
             _voiceInputState.value = result.fold(
                 onSuccess = { VoiceInputUiState.DraftReady(it) },
                 onFailure = { VoiceInputUiState.Error(it.message ?: "음성 일정 변환에 실패했습니다.") },
@@ -131,18 +133,25 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun signInWithGoogle(idToken: String?) {
+        Log.d(SYNC_LOG_TAG, "signInWithGoogle called tokenPresent=${!idToken.isNullOrBlank()}")
         if (idToken.isNullOrBlank()) {
+            Log.w(SYNC_LOG_TAG, "signInWithGoogle aborted: token is blank")
             _voiceInputState.value = VoiceInputUiState.Error("Google 로그인 토큰을 가져오지 못했습니다.")
             return
         }
         viewModelScope.launch {
+            Log.d(SYNC_LOG_TAG, "signInWithGoogle requesting server JWT")
             val result = withContext(Dispatchers.IO) { authApiClient.loginWithGoogle(idToken) }
             result.fold(
                 onSuccess = {
+                    Log.d(SYNC_LOG_TAG, "signInWithGoogle success: saving tokens")
                     authSession.save(it.accessToken, it.refreshToken)
                     importFreshInstallData(it.accessToken)
                 },
-                onFailure = { _voiceInputState.value = VoiceInputUiState.Error(it.message ?: "로그인에 실패했습니다.") },
+                onFailure = {
+                    Log.w(SYNC_LOG_TAG, "signInWithGoogle failed", it)
+                    _voiceInputState.value = VoiceInputUiState.Error(it.message ?: "로그인에 실패했습니다.")
+                },
             )
         }
     }
@@ -150,9 +159,13 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun importFreshInstallData(accessToken: String) {
         if (todos.value.isNotEmpty() || categories.value.isNotEmpty() || recurringTemplates.value.isNotEmpty()) return
 
-        val payload = withContext(Dispatchers.IO) {
-            syncApiClient.getChanges(accessToken).getOrNull()
-        } ?: return
+        val result = withContext(Dispatchers.IO) {
+            syncApiClient.getChanges(accessToken)
+        }
+        val payload = result.getOrNull() ?: run {
+            handleAuthFailure(result.exceptionOrNull())
+            return
+        }
 
         importSyncPayload(payload.payload)
         saveSyncCursor(payload.serverCursor)
@@ -304,9 +317,11 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun pullServerChanges() {
         val cursor = syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null)
         Log.i(SYNC_LOG_TAG, "Pull changes start cursor=${cursor.orEmpty()}")
-        val payload = withContext(Dispatchers.IO) {
-            syncApiClient.getChanges(authSession.accessToken(), cursor).getOrNull()
-        } ?: run {
+        val result = withContext(Dispatchers.IO) {
+            syncApiClient.getChanges(authSession.accessToken(), cursor)
+        }
+        val payload = result.getOrNull() ?: run {
+            handleAuthFailure(result.exceptionOrNull())
             Log.w(SYNC_LOG_TAG, "Pull changes failed")
             return
         }
@@ -345,7 +360,10 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                 clearDirty(payload)
                 saveSyncCursor(it.serverCursor)
                 Log.i(SYNC_LOG_TAG, "Full sync success cursor=${it.serverCursor} ${it.payload.summary()}")
-            } ?: Log.w(SYNC_LOG_TAG, "Full sync failed", result.exceptionOrNull())
+            } ?: run {
+                handleAuthFailure(result.exceptionOrNull())
+                Log.w(SYNC_LOG_TAG, "Full sync failed", result.exceptionOrNull())
+            }
             if (result.isSuccess) {
                 Log.i(SYNC_LOG_TAG, "Full sync finished")
             }
@@ -371,7 +389,19 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             }
             clearDirty(payload)
         } else {
+            handleAuthFailure(result.exceptionOrNull())
             Log.w(SYNC_LOG_TAG, "Upload dirty changes failed", result.exceptionOrNull())
+        }
+    }
+
+    fun logout() {
+        authSession.clear()
+        clearSyncCursor()
+    }
+
+    private fun handleAuthFailure(throwable: Throwable?) {
+        if (throwable is AuthenticationExpiredException) {
+            logout()
         }
     }
 
@@ -408,6 +438,10 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             syncPreferences.edit().putString(KEY_LAST_SYNC_CURSOR, serverCursor).apply()
             Log.d(SYNC_LOG_TAG, "Saved sync cursor=$serverCursor")
         }
+    }
+
+    private fun clearSyncCursor() {
+        syncPreferences.edit().remove(KEY_LAST_SYNC_CURSOR).apply()
     }
 
     fun clearVoiceInputState() {

@@ -8,6 +8,7 @@ public record DueyProperties(Auth auth, Ai ai) {
             String googleClientId,
             String jwtSecret,
             String debugUserId,
+            boolean debugImplicitAuthEnabled,
             long accessTokenMinutes,
             long refreshTokenDays) {}
 

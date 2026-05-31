@@ -14,6 +14,7 @@ class JwtServiceTest {
                                     "test-google-client",
                                     "test-secret-test-secret-test-secret-test-secret",
                                     null,
+                                    false,
                                     30,
                                     30),
                             new DueyProperties.Ai("mock", "test-key", "test-model")));

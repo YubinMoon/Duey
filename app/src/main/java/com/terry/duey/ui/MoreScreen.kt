@@ -1,5 +1,6 @@
 package com.terry.duey.ui
 
+import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -29,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Login
+import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Category
 import androidx.compose.material.icons.filled.Check
@@ -62,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -78,7 +82,9 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.zIndex
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.terry.duey.auth.requestGoogleIdToken
 import com.terry.duey.model.AppDate
 import com.terry.duey.model.Category
 import com.terry.duey.model.RecurrenceTypes
@@ -87,12 +93,16 @@ import com.terry.duey.model.TodoItem
 import com.terry.duey.ui.theme.MyTodoTheme
 import com.terry.duey.ui.theme.SundayRed
 import com.terry.duey.viewmodel.TodoViewModel
+import kotlinx.coroutines.launch
 import java.util.Calendar
 
 @Composable
 fun MoreScreen(viewModel: TodoViewModel) {
     var activeSubScreen by remember { mutableStateOf<SubScreen?>(null) }
     val context = LocalContext.current
+    val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
+    val coroutineScope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         when (activeSubScreen) {
@@ -124,6 +134,21 @@ fun MoreScreen(viewModel: TodoViewModel) {
                         ).show()
                     }
                 },
+                isLoggedIn = isLoggedIn,
+                onLoginClick = {
+                    Log.d(MORE_AUTH_LOG_TAG, "Settings login clicked")
+                    coroutineScope.launch {
+                        Log.d(MORE_AUTH_LOG_TAG, "Requesting Google ID token from settings")
+                        val idToken = requestGoogleIdToken(credentialManager, context)
+                        Log.d(MORE_AUTH_LOG_TAG, "Google ID token result present=${!idToken.isNullOrBlank()}")
+                        viewModel.signInWithGoogle(idToken)
+                    }
+                },
+                onLogoutClick = {
+                    Log.d(MORE_AUTH_LOG_TAG, "Settings logout clicked")
+                    viewModel.logout()
+                    Toast.makeText(context, "로그아웃되었습니다.", Toast.LENGTH_SHORT).show()
+                },
             )
         }
     }
@@ -131,12 +156,17 @@ fun MoreScreen(viewModel: TodoViewModel) {
 
 private enum class SubScreen { AllSchedules, CategoryManagement, RecurringManagement }
 
+private const val MORE_AUTH_LOG_TAG = "DueyMoreAuth"
+
 @Composable
 private fun MoreMenuContent(
     onAllSchedulesClick: () -> Unit,
     onCategoryManagementClick: () -> Unit,
     onRecurringManagementClick: () -> Unit,
     onFullSyncClick: () -> Unit,
+    isLoggedIn: Boolean,
+    onLoginClick: () -> Unit,
+    onLogoutClick: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -204,6 +234,15 @@ private fun MoreMenuContent(
                 title = "전체 동기화",
                 icon = Icons.Default.Sync,
                 onClick = onFullSyncClick,
+            )
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 20.dp),
+                thickness = 0.5.dp,
+            )
+            MenuItem(
+                title = if (isLoggedIn) "로그아웃" else "로그인",
+                icon = if (isLoggedIn) Icons.AutoMirrored.Filled.Logout else Icons.AutoMirrored.Filled.Login,
+                onClick = if (isLoggedIn) onLogoutClick else onLoginClick,
             )
         }
     }
@@ -1223,6 +1262,9 @@ private fun MoreScreenPreview() {
                 onCategoryManagementClick = {},
                 onRecurringManagementClick = {},
                 onFullSyncClick = {},
+                isLoggedIn = true,
+                onLoginClick = {},
+                onLogoutClick = {},
             )
         }
     }

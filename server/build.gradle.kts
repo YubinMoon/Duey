@@ -1,4 +1,5 @@
 import org.springframework.boot.gradle.tasks.run.BootRun
+import java.util.Properties
 
 plugins {
     java
@@ -9,6 +10,15 @@ plugins {
 
 group = "com.terry.duey"
 version = "0.0.1-SNAPSHOT"
+val localProperties =
+    Properties().apply {
+        val file = rootProject.file("local.properties")
+        if (file.isFile) {
+            file.inputStream().use(::load)
+        }
+    }
+
+fun localProperty(name: String): String? = (project.findProperty(name) as String?) ?: localProperties.getProperty(name)
 
 java {
     toolchain {
@@ -80,6 +90,7 @@ fun BootRun.useDueyGradleEnvironment() {
         "DB_PASSWORD",
         "DB_URL",
         "DB_USERNAME",
+        "DEBUG_IMPLICIT_AUTH_ENABLED",
         "DEBUG_USER_ID",
         "GEMINI_API_KEY",
         "GEMINI_MODEL",
@@ -88,7 +99,7 @@ fun BootRun.useDueyGradleEnvironment() {
         "REFRESH_TOKEN_DAYS",
         "SERVER_PORT",
     ).forEach { name ->
-        providers.gradleProperty(name).orNull?.let { value -> environment(name, value) }
+        localProperty(name)?.let { value -> environment(name, value) }
     }
 }
 

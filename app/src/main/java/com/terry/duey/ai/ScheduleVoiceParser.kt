@@ -1,6 +1,7 @@
 package com.terry.duey.ai
 
 import com.terry.duey.BuildConfig
+import com.terry.duey.auth.AuthenticationExpiredException
 import com.terry.duey.model.AppDate
 import com.terry.duey.model.CompletionMode
 import com.terry.duey.model.DisplayPolicy
@@ -34,7 +35,7 @@ data class ParsedScheduleDraft(
 
 class ScheduleVoiceParser {
     fun parseAudio(audioBytes: ByteArray, mimeType: String, accessToken: String?): Result<ParsedScheduleDraft> {
-        val canUseDebugAuth = BuildConfig.APP_ENV == "debug"
+        val canUseDebugAuth = BuildConfig.APP_ENV == "debug" && BuildConfig.DEBUG_IMPLICIT_AUTH_ENABLED
         if (accessToken.isNullOrBlank() && !canUseDebugAuth) {
             return Result.failure(IllegalStateException("Login is required."))
         }
@@ -73,10 +74,14 @@ class ScheduleVoiceParser {
                 }
             }
 
-            val responseText = if (connection.responseCode in 200..299) {
+            val responseCode = connection.responseCode
+            val responseText = if (responseCode in 200..299) {
                 BufferedReader(connection.inputStream.reader()).use { it.readText() }
             } else {
                 val errorText = connection.errorStream?.reader()?.use { it.readText() }.orEmpty()
+                if (responseCode == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                    throw AuthenticationExpiredException()
+                }
                 throw IllegalStateException(errorText.ifBlank { "Failed to parse voice schedule." })
             }
             val json = JSONObject(responseText)

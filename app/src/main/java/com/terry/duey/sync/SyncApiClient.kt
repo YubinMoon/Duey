@@ -2,6 +2,7 @@ package com.terry.duey.sync
 
 import android.util.Log
 import com.terry.duey.BuildConfig
+import com.terry.duey.auth.AuthenticationExpiredException
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -86,12 +87,16 @@ class SyncApiClient {
                     connectTimeout = 10_000
                     readTimeout = 15_000
                 }
-        val responseText = if (connection.responseCode in 200..299) {
-            Log.d(TAG, "GET /api/sync/v1/changes success status=${connection.responseCode}")
+        val responseCode = connection.responseCode
+        val responseText = if (responseCode in 200..299) {
+            Log.d(TAG, "GET /api/sync/v1/changes success status=$responseCode")
             BufferedReader(connection.inputStream.reader()).use { it.readText() }
         } else {
             val errorText = connection.errorStream?.reader()?.use { it.readText() }.orEmpty()
-            Log.w(TAG, "GET /api/sync/v1/changes failed status=${connection.responseCode}")
+            Log.w(TAG, "GET /api/sync/v1/changes failed status=$responseCode")
+            if (responseCode == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                throw AuthenticationExpiredException()
+            }
             throw IllegalStateException(errorText.ifBlank { "Sync failed." })
         }
         JSONObject(responseText).toSyncResponse().also { response ->
@@ -124,12 +129,16 @@ class SyncApiClient {
                     readTimeout = 15_000
                 }
         connection.outputStream.use { it.write(body) }
-        val responseText = if (connection.responseCode in 200..299) {
-            Log.d(TAG, "POST /api/sync/v1/$path success status=${connection.responseCode}")
+        val responseCode = connection.responseCode
+        val responseText = if (responseCode in 200..299) {
+            Log.d(TAG, "POST /api/sync/v1/$path success status=$responseCode")
             BufferedReader(connection.inputStream.reader()).use { it.readText() }
         } else {
             val errorText = connection.errorStream?.reader()?.use { it.readText() }.orEmpty()
-            Log.w(TAG, "POST /api/sync/v1/$path failed status=${connection.responseCode}")
+            Log.w(TAG, "POST /api/sync/v1/$path failed status=$responseCode")
+            if (responseCode == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                throw AuthenticationExpiredException()
+            }
             throw IllegalStateException(errorText.ifBlank { "Sync upload failed." })
         }
         JSONObject(responseText).toSyncResponse().also { response ->

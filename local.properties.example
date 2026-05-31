@@ -1,0 +1,29 @@
+# Copy this file to local.properties and fill in local-only values.
+# local.properties is ignored by Git.
+
+# Android app debug build
+# Emulator talking to a server on the same machine:
+SERVER_BASE_URL=http://10.0.2.2:8080
+# Real device talking to a server on the same LAN:
+# SERVER_BASE_URL=http://192.168.0.10:8080
+
+# Google login integration test.
+# Use the OAuth 2.0 Web client id used as the audience for Google ID tokens.
+GOOGLE_WEB_CLIENT_ID=
+# The server validates tokeninfo.aud against this value. Usually match GOOGLE_WEB_CLIENT_ID.
+GOOGLE_CLIENT_ID=
+
+# Set false when you want to verify real app -> /api/auth/google -> JWT login.
+# Set true for faster local feature work that can use debug auth without JWT.
+DEBUG_IMPLICIT_AUTH_ENABLED=false
+DEBUG_USER_ID=debug-local-user
+
+# Local server debug profile
+JWT_SECRET=debug-only-secret-change-before-use-debug-only-secret
+DB_URL=jdbc:sqlite:duey_debug.db
+SERVER_PORT=8080
+
+# Optional AI settings for local debug server
+AI_PROVIDER=gemini
+GEMINI_API_KEY=
+GEMINI_MODEL=gemini-3.1-flash-lite

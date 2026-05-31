@@ -10,6 +10,7 @@ duey:
   auth:
     google-client-id: test-google-client
     jwt-secret: test-secret-test-secret-test-secret-test-secret
+    debug-implicit-auth-enabled: false
     access-token-minutes: 30
     refresh-token-days: 30
   ai:
