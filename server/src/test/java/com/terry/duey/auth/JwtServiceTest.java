@@ -17,7 +17,8 @@ class JwtServiceTest {
                                     false,
                                     30,
                                     30),
-                            new DueyProperties.Ai("mock", "test-key", "test-model")));
+                            new DueyProperties.Ai("mock", "test-key", "test-model"),
+                            new DueyProperties.Web("")));
 
     @Test
     void parseUserId_acceptsAccessToken() {

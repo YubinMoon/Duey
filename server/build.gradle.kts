@@ -48,6 +48,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-validation")
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("com.google.genai:google-genai:1.53.0")
+    implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.3")
     implementation("org.springframework.security:spring-security-oauth2-jose")
 
     compileOnly("org.projectlombok:lombok")
@@ -98,6 +99,7 @@ fun BootRun.useDueyGradleEnvironment() {
         "JWT_SECRET",
         "REFRESH_TOKEN_DAYS",
         "SERVER_PORT",
+        "WEB_ALLOWED_ORIGINS",
     ).forEach { name ->
         localProperty(name)?.let { value -> environment(name, value) }
     }

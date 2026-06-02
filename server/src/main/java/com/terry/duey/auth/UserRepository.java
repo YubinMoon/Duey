@@ -48,6 +48,20 @@ public class UserRepository {
         return new UserRecord(id, googleUser.subject(), googleUser.email(), googleUser.name());
     }
 
+    public Optional<UserRecord> findById(String id) {
+        return jdbcClient
+                .sql("SELECT id, google_subject, email, name FROM users WHERE id = :id")
+                .param("id", id)
+                .query(
+                        (rs, rowNum) ->
+                                new UserRecord(
+                                        rs.getString("id"),
+                                        rs.getString("google_subject"),
+                                        rs.getString("email"),
+                                        rs.getString("name")))
+                .optional();
+    }
+
     private Optional<UserRecord> findByGoogleSubject(String googleSubject) {
         return jdbcClient
                 .sql(
