@@ -41,6 +41,36 @@ Duey는 Android Jetpack Compose와 Material 3 기반의 할 일/일정 관리 �
 
 앱 버전은 [app/build.gradle.kts](app/build.gradle.kts)의 `appVersionName`을 SemVer 형식(`MAJOR.MINOR.PATCH`)으로 수정한다. `versionCode`는 `appVersionName`에서 계산된다.
 
+### Release and APK Distribution
+
+GitHub Release 생성은 브랜치 push가 아니라 GitHub Release `published` 이벤트로 처리한다. APK 빌드와 release asset 업로드는 [.github/workflows/release-apk-assets.yml](.github/workflows/release-apk-assets.yml)이 담당한다.
+
+- release를 만들기 전에 [app/build.gradle.kts](app/build.gradle.kts)의 `appVersionName`을 release tag와 같은 SemVer 값으로 맞춘다.
+- draft release는 Actions를 실행하지 않는다. GitHub Release를 publish할 때 APK 빌드와 asset 업로드가 시작된다.
+- Actions는 release tag가 가리키는 commit을 checkout한다. tag가 기대 브랜치에 포함되어 있지 않으면 실패한다.
+- 이미 같은 이름의 APK asset이 있으면 `gh release upload --clobber`로 교체된다.
+
+Stage release 절차:
+
+1. 배포할 commit이 `origin/stage`에 포함되어 있는지 확인한다.
+2. GitHub Release tag를 `vMAJOR.MINOR.PATCH-stage` 형식으로 만든다.
+3. release를 prerelease로 표시하고 publish한다.
+4. Actions가 `:app:assembleStage`를 실행하고 `duey-stage-MAJOR.MINOR.PATCH.apk`를 release asset으로 업로드한다.
+
+Prod release 절차:
+
+1. 배포할 commit이 `origin/master` 또는 `origin/main`에 포함되어 있는지 확인한다. 현재 원격 기본 브랜치는 `origin/master`이다.
+2. GitHub Release tag를 `vMAJOR.MINOR.PATCH` 형식으로 만든다.
+3. release를 prerelease가 아닌 정식 release로 publish한다.
+4. Actions가 `:app:assembleProd`를 실행하고 `duey-prod-MAJOR.MINOR.PATCH.apk`를 release asset으로 업로드한다.
+
+필수 GitHub variables/secrets:
+
+- Variables: `GOOGLE_WEB_CLIENT_ID`, `STAGE_SERVER_BASE_URL`, `PROD_SERVER_BASE_URL`
+- Secrets: `PROD_KEYSTORE_BASE64`, `PROD_STORE_PASSWORD`, `PROD_KEY_ALIAS`, `PROD_KEY_PASSWORD`
+
+secret 값과 keystore 파일은 저장소에 커밋하지 않는다.
+
 ## 5. Source Layout
 
 ### Android App
@@ -130,8 +160,6 @@ Windows PowerShell에서는 `./gradlew`보다 `.\gradlew.bat`을 우선 사용�
 - 한 커밋에는 하나의 목적만 담는다. 큰 작업은 구현, 테스트, 문서처럼 검토 가능한 단위로 나누어 단계적으로 커밋한다.
 - 커밋 전에는 반드시 `.\gradlew.bat format`을 실행해 코드 포맷을 유지한다. 문서만 수정한 경우에도 실행 여부를 판단하고, 생략하면 최종 보고에 이유를 적는다.
 - 커밋 전에는 `git status --short`와 diff를 확인해 의도하지 않은 파일이 포함되지 않았는지 확인한다.
-- `stage`와 `main` 브랜치는 직접 수정하거나 작업 대상으로 checkout하지 않는다.
-- `stage`는 테스트 기준점 브랜치이고 `main`은 배포 브랜치다. 두 브랜치로의 merge, rebase, reset, push는 사용자가 명시적으로 요청한 경우에만 수행한다.
 - 사용자가 완료를 확인하기 전에는 작업 브랜치를 `dev`로 merge하지 않는다.
 
 ## 11. Verification Policy
@@ -159,12 +187,7 @@ Windows PowerShell에서는 `./gradlew`보다 `.\gradlew.bat`을 우선 사용�
 
 ## 13. Clarifications Needed
 
-아래 항목은 아직 정책 선택이 필요하다. 관련 작업을 시작하기 전에 사용자에게 확인한다.
-
-- `stage` 업데이트 배포 기준:
-  - 옵션 A: GitHub Release의 prerelease만 stage 앱 업데이트 대상으로 사용한다.
-  - 옵션 B: `stage-*` 또는 `v*-stage.*` 같은 stage 전용 tag 패턴만 업데이트 대상으로 사용한다.
-  - 옵션 C: GitHub Release draft/prerelease 여부와 관계없이 최신 release asset을 사용하되, stage 앱에서만 업데이트 확인을 켠다.
+현재 열려 있는 정책 확인 항목은 없다.
 
 ## 14. Future Work Candidates
 

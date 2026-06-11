@@ -1,0 +1,183 @@
+name: Release APK Assets
+
+on:
+  release:
+    types:
+      - published
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-upload-apk:
+    runs-on: ubuntu-latest
+    env:
+      ORG_GRADLE_PROJECT_GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
+      ORG_GRADLE_PROJECT_STAGE_SERVER_BASE_URL: ${{ vars.STAGE_SERVER_BASE_URL }}
+      ORG_GRADLE_PROJECT_PROD_SERVER_BASE_URL: ${{ vars.PROD_SERVER_BASE_URL }}
+      PROD_KEYSTORE_BASE64: ${{ secrets.PROD_KEYSTORE_BASE64 }}
+      PROD_STORE_PASSWORD: ${{ secrets.PROD_STORE_PASSWORD }}
+      PROD_KEY_ALIAS: ${{ secrets.PROD_KEY_ALIAS }}
+      PROD_KEY_PASSWORD: ${{ secrets.PROD_KEY_PASSWORD }}
+    steps:
+      - name: Checkout release tag
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0
+
+      - name: Resolve release variant
+        id: release
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          set -euo pipefail
+
+          if [[ "${RELEASE_TAG}" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)-stage$ ]]; then
+            if [ "${RELEASE_PRERELEASE}" != "true" ]; then
+              echo "Stage releases must be marked as prerelease."
+              exit 1
+            fi
+            VARIANT="stage"
+            GRADLE_TASK=":app:assembleStage"
+            ASSET_PREFIX="duey-stage"
+            REQUIRED_BRANCH="origin/stage"
+            VERSION_NAME="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+          elif [[ "${RELEASE_TAG}" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            if [ "${RELEASE_PRERELEASE}" != "false" ]; then
+              echo "Prod releases must not be marked as prerelease."
+              exit 1
+            fi
+            VARIANT="prod"
+            GRADLE_TASK=":app:assembleProd"
+            ASSET_PREFIX="duey-prod"
+            REQUIRED_BRANCH="origin/main origin/master"
+            VERSION_NAME="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}.${BASH_REMATCH[3]}"
+          else
+            echo "Unsupported release tag '${RELEASE_TAG}'. Expected vX.Y.Z or vX.Y.Z-stage."
+            exit 1
+          fi
+
+          IFS='.' read -r MAJOR MINOR PATCH <<< "${VERSION_NAME}"
+          VERSION_CODE=$((MAJOR * 1000000 + MINOR * 1000 + PATCH))
+
+          echo "variant=${VARIANT}" >> "$GITHUB_OUTPUT"
+          echo "gradle_task=${GRADLE_TASK}" >> "$GITHUB_OUTPUT"
+          echo "asset_prefix=${ASSET_PREFIX}" >> "$GITHUB_OUTPUT"
+          echo "required_branch=${REQUIRED_BRANCH}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+
+      - name: Validate release commit
+        shell: bash
+        env:
+          REQUIRED_BRANCHES: ${{ steps.release.outputs.required_branch }}
+        run: |
+          set -euo pipefail
+          git fetch --prune origin "+refs/heads/*:refs/remotes/origin/*"
+
+          for branch in ${REQUIRED_BRANCHES}; do
+            if git rev-parse --verify --quiet "${branch}" >/dev/null &&
+              git merge-base --is-ancestor HEAD "${branch}"; then
+              echo "Release tag commit is contained in ${branch}."
+              exit 0
+            fi
+          done
+
+          echo "Release tag commit must be contained in one of: ${REQUIRED_BRANCHES}."
+          exit 1
+
+      - name: Validate app version
+        shell: bash
+        env:
+          RELEASE_VERSION_NAME: ${{ steps.release.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          APP_VERSION_NAME=$(sed -n 's/^val appVersionName = "\([^"]*\)".*/\1/p' app/build.gradle.kts | head -n1)
+          if [ "${APP_VERSION_NAME}" != "${RELEASE_VERSION_NAME}" ]; then
+            echo "Release tag version ${RELEASE_VERSION_NAME} does not match appVersionName ${APP_VERSION_NAME}."
+            exit 1
+          fi
+
+      - name: Validate stage app configuration
+        if: steps.release.outputs.variant == 'stage'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${ORG_GRADLE_PROJECT_STAGE_SERVER_BASE_URL}" ]; then
+            echo "Repository variable STAGE_SERVER_BASE_URL is required for stage app builds."
+            exit 1
+          fi
+          if [ -z "${ORG_GRADLE_PROJECT_GOOGLE_WEB_CLIENT_ID}" ]; then
+            echo "Repository variable GOOGLE_WEB_CLIENT_ID is required for Google sign-in."
+            exit 1
+          fi
+
+      - name: Validate prod app configuration
+        if: steps.release.outputs.variant == 'prod'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${ORG_GRADLE_PROJECT_PROD_SERVER_BASE_URL}" ]; then
+            echo "Repository variable PROD_SERVER_BASE_URL is required for prod app builds."
+            exit 1
+          fi
+          if [ -z "${ORG_GRADLE_PROJECT_GOOGLE_WEB_CLIENT_ID}" ]; then
+            echo "Repository variable GOOGLE_WEB_CLIENT_ID is required for Google sign-in."
+            exit 1
+          fi
+          if [ -z "${PROD_KEYSTORE_BASE64}" ] ||
+            [ -z "${PROD_STORE_PASSWORD}" ] ||
+            [ -z "${PROD_KEY_ALIAS}" ] ||
+            [ -z "${PROD_KEY_PASSWORD}" ]; then
+            echo "Prod signing secrets are required for prod release APK builds."
+            exit 1
+          fi
+
+      - name: Configure prod signing
+        if: steps.release.outputs.variant == 'prod'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "${PROD_KEYSTORE_BASE64}" | base64 --decode > "${RUNNER_TEMP}/duey-prod.keystore"
+          echo "ORG_GRADLE_PROJECT_PROD_STORE_FILE=${RUNNER_TEMP}/duey-prod.keystore" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_PROD_STORE_PASSWORD=${PROD_STORE_PASSWORD}" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_PROD_KEY_ALIAS=${PROD_KEY_ALIAS}" >> "$GITHUB_ENV"
+          echo "ORG_GRADLE_PROJECT_PROD_KEY_PASSWORD=${PROD_KEY_PASSWORD}" >> "$GITHUB_ENV"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build APK
+        run: ./gradlew ${{ steps.release.outputs.gradle_task }}
+
+      - name: Prepare APK asset
+        id: asset
+        shell: bash
+        env:
+          VARIANT: ${{ steps.release.outputs.variant }}
+          ASSET_PREFIX: ${{ steps.release.outputs.asset_prefix }}
+          VERSION_NAME: ${{ steps.release.outputs.version_name }}
+        run: |
+          set -euo pipefail
+          ASSET_NAME="${ASSET_PREFIX}-${VERSION_NAME}.apk"
+          cp app/build/outputs/apk/${VARIANT}/*.apk "${ASSET_NAME}"
+          echo "name=${ASSET_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload APK to release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          ASSET_NAME: ${{ steps.asset.outputs.name }}
+        run: |
+          set -euo pipefail
+          gh release upload "${RELEASE_TAG}" "${ASSET_NAME}" --repo "${GITHUB_REPOSITORY}" --clobber
