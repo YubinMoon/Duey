@@ -94,6 +94,10 @@ import com.terry.duey.ui.theme.MyTodoTheme
 import com.terry.duey.ui.theme.SundayRed
 import com.terry.duey.viewmodel.TodoViewModel
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.Calendar
 
 @Composable
@@ -101,6 +105,7 @@ fun MoreScreen(viewModel: TodoViewModel) {
     var activeSubScreen by remember { mutableStateOf<SubScreen?>(null) }
     val context = LocalContext.current
     val isLoggedIn by viewModel.isLoggedIn.collectAsStateWithLifecycle()
+    val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
@@ -134,6 +139,7 @@ fun MoreScreen(viewModel: TodoViewModel) {
                         ).show()
                     }
                 },
+                syncStatus = syncStatus,
                 isLoggedIn = isLoggedIn,
                 onLoginClick = {
                     Log.d(MORE_AUTH_LOG_TAG, "Settings login clicked")
@@ -164,6 +170,7 @@ private fun MoreMenuContent(
     onCategoryManagementClick: () -> Unit,
     onRecurringManagementClick: () -> Unit,
     onFullSyncClick: () -> Unit,
+    syncStatus: TodoViewModel.SyncStatusUiState,
     isLoggedIn: Boolean,
     onLoginClick: () -> Unit,
     onLogoutClick: () -> Unit,
@@ -189,6 +196,12 @@ private fun MoreMenuContent(
             )
         }
         Spacer(Modifier.height(8.dp))
+        SyncStatusPanel(
+            syncStatus = syncStatus,
+            isLoggedIn = isLoggedIn,
+            onFullSyncClick = onFullSyncClick,
+        )
+        Spacer(Modifier.height(16.dp))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -231,15 +244,6 @@ private fun MoreMenuContent(
                 thickness = 0.5.dp,
             )
             MenuItem(
-                title = "전체 동기화",
-                icon = Icons.Default.Sync,
-                onClick = onFullSyncClick,
-            )
-            HorizontalDivider(
-                modifier = Modifier.padding(horizontal = 20.dp),
-                thickness = 0.5.dp,
-            )
-            MenuItem(
                 title = if (isLoggedIn) "로그아웃" else "로그인",
                 icon = if (isLoggedIn) Icons.AutoMirrored.Filled.Logout else Icons.AutoMirrored.Filled.Login,
                 onClick = if (isLoggedIn) onLogoutClick else onLoginClick,
@@ -247,6 +251,143 @@ private fun MoreMenuContent(
         }
     }
 }
+
+@Composable
+private fun SyncStatusPanel(
+    syncStatus: TodoViewModel.SyncStatusUiState,
+    isLoggedIn: Boolean,
+    onFullSyncClick: () -> Unit,
+) {
+    val statusText = when {
+        syncStatus.isSyncing -> "동기화 중"
+        syncStatus.lastErrorMessage != null -> "확인 필요"
+        syncStatus.pendingChanges > 0 -> "업로드 대기"
+        else -> "최신 상태"
+    }
+    val statusColor = when {
+        syncStatus.lastErrorMessage != null -> MaterialTheme.colorScheme.error
+        syncStatus.isSyncing || syncStatus.pendingChanges > 0 -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(18.dp))
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                shape = RoundedCornerShape(18.dp),
+            )
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "동기화 상태",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = statusColor,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Button(
+                onClick = onFullSyncClick,
+                enabled = isLoggedIn && !syncStatus.isSyncing,
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Sync,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    when {
+                        !isLoggedIn -> "로그인 필요"
+                        syncStatus.isSyncing -> "동기화 중"
+                        else -> "지금 동기화"
+                    },
+                )
+            }
+        }
+
+        SyncStatusRow(
+            label = "로컬 변경",
+            value = if (syncStatus.pendingChanges == 0) {
+                "없음"
+            } else {
+                "${syncStatus.pendingChanges}개"
+            },
+        )
+        SyncStatusRow(
+            label = "마지막 성공",
+            value = formatSyncTime(syncStatus.lastSyncedAt),
+        )
+        SyncStatusRow(
+            label = "마지막 시도",
+            value = formatSyncTime(syncStatus.lastAttemptedAt),
+        )
+
+        if (!syncStatus.lastErrorMessage.isNullOrBlank()) {
+            Text(
+                text = "최근 오류: ${syncStatus.lastErrorMessage}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SyncStatusRow(
+    label: String,
+    value: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun formatSyncTime(value: String?): String {
+    if (value.isNullOrBlank()) return "기록 없음"
+    return try {
+        SYNC_TIME_FORMATTER.format(Instant.parse(value))
+    } catch (_: DateTimeParseException) {
+        value
+    }
+}
+
+private val SYNC_TIME_FORMATTER: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("M월 d일 HH:mm").withZone(ZoneId.systemDefault())
 
 @Composable
 private fun MenuItem(
@@ -1262,6 +1403,7 @@ private fun MoreScreenPreview() {
                 onCategoryManagementClick = {},
                 onRecurringManagementClick = {},
                 onFullSyncClick = {},
+                syncStatus = TodoViewModel.SyncStatusUiState(),
                 isLoggedIn = true,
                 onLoginClick = {},
                 onLogoutClick = {},

@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Instant
@@ -53,6 +54,8 @@ private val categoryComparator =
 
 private const val SYNC_PREFS = "duey_sync"
 private const val KEY_LAST_SYNC_CURSOR = "last_sync_cursor"
+private const val KEY_LAST_SYNCED_AT = "last_synced_at"
+private const val KEY_LAST_SYNC_ATTEMPTED_AT = "last_sync_attempted_at"
 private const val SYNC_LOG_TAG = "DueySync"
 
 class TodoViewModel(application: Application) : AndroidViewModel(application) {
@@ -61,6 +64,20 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
         data object Processing : VoiceInputUiState
         data class DraftReady(val draft: ParsedScheduleDraft) : VoiceInputUiState
         data class Error(val message: String) : VoiceInputUiState
+    }
+
+    data class SyncStatusUiState(
+        val isSyncing: Boolean = false,
+        val lastSyncedAt: String? = null,
+        val lastAttemptedAt: String? = null,
+        val lastServerCursor: String? = null,
+        val lastErrorMessage: String? = null,
+        val pendingCategories: Int = 0,
+        val pendingTodos: Int = 0,
+        val pendingRecurringTemplates: Int = 0,
+    ) {
+        val pendingChanges: Int
+            get() = pendingCategories + pendingTodos + pendingRecurringTemplates
     }
 
     private val database = AppDatabase.getDatabase(application)
@@ -73,7 +90,9 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
     private val syncPreferences = application.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
     private val syncApiClient = SyncApiClient()
     private val _voiceInputState = MutableStateFlow<VoiceInputUiState>(VoiceInputUiState.Idle)
+    private val _syncStatus = MutableStateFlow(initialSyncStatus())
     val voiceInputState: StateFlow<VoiceInputUiState> = _voiceInputState
+    val syncStatus: StateFlow<SyncStatusUiState> = _syncStatus
     val isLoggedIn: StateFlow<Boolean> = authSession.isLoggedIn
 
     val todos: StateFlow<List<TodoItem>> =
@@ -104,6 +123,9 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             )
 
     init {
+        viewModelScope.launch {
+            updatePendingChangeCounts()
+        }
         runInitialSync()
     }
 
@@ -159,16 +181,19 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
     private suspend fun importFreshInstallData(accessToken: String) {
         if (todos.value.isNotEmpty() || categories.value.isNotEmpty() || recurringTemplates.value.isNotEmpty()) return
 
+        markSyncAttemptStarted()
         val result = withContext(Dispatchers.IO) {
             syncApiClient.getChanges(accessToken)
         }
         val payload = result.getOrNull() ?: run {
             handleAuthFailure(result.exceptionOrNull())
+            markSyncFailed(result.exceptionOrNull(), "초기 데이터 가져오기에 실패했습니다.")
             return
         }
 
         importSyncPayload(payload.payload)
         saveSyncCursor(payload.serverCursor)
+        markSyncSucceeded(payload.serverCursor)
     }
 
     private suspend fun importSyncPayload(payload: SyncPayload) {
@@ -316,6 +341,12 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun pullServerChanges() {
         val cursor = syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null)
+        if (!canAttemptRemoteSync()) {
+            updatePendingChangeCounts()
+            Log.d(SYNC_LOG_TAG, "Pull changes skipped: not logged in")
+            return
+        }
+        markSyncAttemptStarted()
         Log.i(SYNC_LOG_TAG, "Pull changes start cursor=${cursor.orEmpty()}")
         val result = withContext(Dispatchers.IO) {
             syncApiClient.getChanges(authSession.accessToken(), cursor)
@@ -323,10 +354,12 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
         val payload = result.getOrNull() ?: run {
             handleAuthFailure(result.exceptionOrNull())
             Log.w(SYNC_LOG_TAG, "Pull changes failed")
+            markSyncFailed(result.exceptionOrNull(), "서버 변경사항을 가져오지 못했습니다.")
             return
         }
         importSyncPayload(payload.payload)
         saveSyncCursor(payload.serverCursor)
+        markSyncSucceeded(payload.serverCursor)
         Log.i(SYNC_LOG_TAG, "Pull changes success cursor=${payload.serverCursor} ${payload.payload.summary()}")
     }
 
@@ -351,6 +384,18 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             ensureSyncMetadata()
             val payload = dirtySyncPayload()
+            if (!canAttemptRemoteSync()) {
+                _syncStatus.update {
+                    it.copy(
+                        isSyncing = false,
+                        lastErrorMessage = "로그인이 필요합니다.",
+                    )
+                }
+                updatePendingChangeCounts(payload)
+                onComplete(false)
+                return@launch
+            }
+            markSyncAttemptStarted()
             Log.i(SYNC_LOG_TAG, "Full sync start ${payload.summary()}")
             val result = withContext(Dispatchers.IO) {
                 syncApiClient.fullSync(authSession.accessToken(), payload, syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null))
@@ -359,10 +404,12 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                 importSyncPayload(it.payload)
                 clearDirty(payload)
                 saveSyncCursor(it.serverCursor)
+                markSyncSucceeded(it.serverCursor)
                 Log.i(SYNC_LOG_TAG, "Full sync success cursor=${it.serverCursor} ${it.payload.summary()}")
             } ?: run {
                 handleAuthFailure(result.exceptionOrNull())
                 Log.w(SYNC_LOG_TAG, "Full sync failed", result.exceptionOrNull())
+                markSyncFailed(result.exceptionOrNull(), "전체 동기화에 실패했습니다.")
             }
             if (result.isSuccess) {
                 Log.i(SYNC_LOG_TAG, "Full sync finished")
@@ -375,8 +422,15 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
         val payload = dirtySyncPayload()
         if (payload.isEmpty()) {
             Log.d(SYNC_LOG_TAG, "Upload skipped: no dirty changes")
+            updatePendingChangeCounts(payload)
             return
         }
+        if (!canAttemptRemoteSync()) {
+            Log.d(SYNC_LOG_TAG, "Upload skipped: not logged in")
+            updatePendingChangeCounts(payload)
+            return
+        }
+        markSyncAttemptStarted()
         Log.i(SYNC_LOG_TAG, "Upload dirty changes start ${payload.summary()}")
         val result = withContext(Dispatchers.IO) {
             syncApiClient.postChanges(authSession.accessToken(), payload, syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null))
@@ -388,15 +442,27 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
                 Log.i(SYNC_LOG_TAG, "Upload dirty changes success cursor=${it.serverCursor} ${it.payload.summary()}")
             }
             clearDirty(payload)
+            markSyncSucceeded(result.getOrNull()?.serverCursor)
         } else {
             handleAuthFailure(result.exceptionOrNull())
             Log.w(SYNC_LOG_TAG, "Upload dirty changes failed", result.exceptionOrNull())
+            markSyncFailed(result.exceptionOrNull(), "로컬 변경사항을 업로드하지 못했습니다.")
         }
     }
 
     fun logout() {
         authSession.clear()
         clearSyncCursor()
+        _syncStatus.update {
+            it.copy(
+                isSyncing = false,
+                lastServerCursor = null,
+                lastErrorMessage = null,
+            )
+        }
+        viewModelScope.launch {
+            updatePendingChangeCounts()
+        }
     }
 
     private fun handleAuthFailure(throwable: Throwable?) {
@@ -404,6 +470,63 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
             logout()
         }
     }
+
+    private fun initialSyncStatus(): SyncStatusUiState = SyncStatusUiState(
+        lastSyncedAt = syncPreferences.getString(KEY_LAST_SYNCED_AT, null),
+        lastAttemptedAt = syncPreferences.getString(KEY_LAST_SYNC_ATTEMPTED_AT, null),
+        lastServerCursor = syncPreferences.getString(KEY_LAST_SYNC_CURSOR, null),
+    )
+
+    private fun markSyncAttemptStarted() {
+        val now = nowIso()
+        syncPreferences.edit().putString(KEY_LAST_SYNC_ATTEMPTED_AT, now).apply()
+        _syncStatus.update {
+            it.copy(
+                isSyncing = true,
+                lastAttemptedAt = now,
+                lastErrorMessage = null,
+            )
+        }
+    }
+
+    private suspend fun markSyncSucceeded(serverCursor: String?) {
+        val now = nowIso()
+        syncPreferences.edit().putString(KEY_LAST_SYNCED_AT, now).apply()
+        _syncStatus.update {
+            it.copy(
+                isSyncing = false,
+                lastSyncedAt = now,
+                lastServerCursor = serverCursor?.takeIf(String::isNotBlank) ?: it.lastServerCursor,
+                lastErrorMessage = null,
+            )
+        }
+        updatePendingChangeCounts()
+    }
+
+    private suspend fun markSyncFailed(throwable: Throwable?, fallbackMessage: String) {
+        _syncStatus.update {
+            it.copy(
+                isSyncing = false,
+                lastErrorMessage = syncFailureMessage(throwable, fallbackMessage),
+            )
+        }
+        updatePendingChangeCounts()
+    }
+
+    private suspend fun updatePendingChangeCounts(payload: SyncPayload? = null) {
+        val pendingPayload = payload ?: dirtySyncPayload()
+        _syncStatus.update {
+            it.copy(
+                pendingCategories = pendingPayload.categories.size,
+                pendingTodos = pendingPayload.todos.size,
+                pendingRecurringTemplates = pendingPayload.recurringTemplates.size,
+            )
+        }
+    }
+
+    private fun syncFailureMessage(throwable: Throwable?, fallbackMessage: String): String = throwable?.message?.takeIf(String::isNotBlank) ?: fallbackMessage
+
+    private fun canAttemptRemoteSync(): Boolean = !authSession.accessToken().isNullOrBlank() || isLoggedIn.value
 
     private suspend fun dirtySyncPayload(): SyncPayload {
         val categories = categoryDao.getDirtyCategories()
@@ -436,12 +559,14 @@ class TodoViewModel(application: Application) : AndroidViewModel(application) {
     private fun saveSyncCursor(serverCursor: String) {
         if (serverCursor.isNotBlank()) {
             syncPreferences.edit().putString(KEY_LAST_SYNC_CURSOR, serverCursor).apply()
+            _syncStatus.update { it.copy(lastServerCursor = serverCursor) }
             Log.d(SYNC_LOG_TAG, "Saved sync cursor=$serverCursor")
         }
     }
 
     private fun clearSyncCursor() {
         syncPreferences.edit().remove(KEY_LAST_SYNC_CURSOR).apply()
+        _syncStatus.update { it.copy(lastServerCursor = null) }
     }
 
     fun clearVoiceInputState() {
