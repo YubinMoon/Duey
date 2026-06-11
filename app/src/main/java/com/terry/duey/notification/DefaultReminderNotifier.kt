@@ -71,7 +71,11 @@ object DefaultReminderNotifier {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
 
-        NotificationManagerCompat.from(context).notify(payload.slot.notificationId(), notification)
+        try {
+            NotificationManagerCompat.from(context).notify(payload.slot.notificationId(), notification)
+        } catch (_: SecurityException) {
+            return
+        }
     }
 
     private fun DefaultReminderSlot.notificationId(): Int = when (this) {
